@@ -1,0 +1,13 @@
+﻿MOD X · H TEAM — HUONG DAN SU DUNG AUTO UP SKH v2.5.0 (Go + Rust IOCP + .NET 10)
+=================================================================================
+
+1. Giai nen toan bo file ZIP ra thu muc rieng (vd C:\ModX_AutoSKH\), KHONG mo truc tiep trong WinRAR.
+2. Chay ModX_HTeam_AutoSKH.exe -> bang dieu khien tu mo tai http://127.0.0.1:20269.
+3. Them tai khoan, chon Profile Farm, gan Proxy (khuyen nghi 100-150 acc/server) va API Key Captcha (antibug.online).
+4. Bam [Bat Auto Xoay Vong] hoac [Chay] roi chon:
+   - [1] Chay hien tab (.NET 10 Win32, 0 Unity)
+   - [2] Chay an tab (Rust IOCP Multi-Session, ~52 KB/acc, 0 cua so, 0% GPU)
+5. Dang treo an tab van co the bam nut [Mat] tren dong acc bat ky de mo cua so cam tay ngay lap tuc.
+
+Cong tai chinh thuc: https://antibug.online
+Zalo Admin ho tro & tu van Proxy: 0961.916.167 (https://zalo.me/84961916167)
