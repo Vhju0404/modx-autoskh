@@ -160,7 +160,8 @@ pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
                 let act_ref = active.clone();
                 let aid = account_id.clone();
                 tokio::spawn(async move {
-                    let outcome = run_farm_session(&cfg, w, g, profile, Some(stop_rx), false).await;
+                    let verbose = std::env::var("NRO_SWARM_VERBOSE").ok().as_deref() == Some("1");
+                    let outcome = run_farm_session(&cfg, w, g, profile, Some(stop_rx), verbose).await;
                     act_ref.lock().await.remove(&aid);
                     let reason = format!("{:?}", outcome);
                     emit_stdout(

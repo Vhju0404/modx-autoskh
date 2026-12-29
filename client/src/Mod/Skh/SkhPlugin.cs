@@ -69,6 +69,7 @@ namespace Mod.Skh
         private string targetMobName = "";
         private string activeSkillName = "";
         private string pendingCaptchaReqId = "";
+        private bool aiCaptchaAnswered;
         private bool privacyMode;
 
         public override string Name => "Mod.Skh";
@@ -91,6 +92,7 @@ namespace Mod.Skh
         public override void OnDisconnected(bool isMainSession)
         {
             if (!isMainSession) return;
+            aiCaptchaAnswered = false;
             shop.ResetAll();
             isStoreMode = false;
             isSellMode = false;
@@ -137,8 +139,19 @@ namespace Mod.Skh
 
         public override void OnCaptchaImage(byte[] pngBytes, string challenge)
         {
+            aiCaptchaAnswered = false;
             if (bridge.IsConnected && pngBytes != null && pngBytes.Length > 0)
                 pendingCaptchaReqId = bridge.SendCaptcha(pngBytes, challenge ?? "");
+        }
+
+        public override void OnCaptchaExploded()
+        {
+            if (aiCaptchaAnswered)
+            {
+                aiCaptchaAnswered = false;
+                if (bridge != null && bridge.IsConnected)
+                    bridge.SendEvent("captcha_result", "ok");
+            }
         }
 
         public override void OnClientInput(string title, TField[] fields)

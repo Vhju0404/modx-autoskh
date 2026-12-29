@@ -1,15 +1,3 @@
-mod accounts;
-mod bot;
-mod daemon;
-mod ipc;
-mod proto;
-mod proxy;
-mod session;
-mod session_conn;
-mod state;
-mod text;
-mod world;
-
 use std::env;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,13 +6,13 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinSet;
 use tokio::time::sleep;
 
-use crate::accounts::load_accounts_file;
-use crate::bot::profile::FarmProfile;
-use crate::daemon::run_daemon;
-use crate::proxy::ProxyConfig;
-use crate::session::{run_farm_session, run_to_world, ServerEndpoint, SessionConfig, SessionOutcome};
-use crate::world::graph::MapGraph;
-use crate::world::shared::SharedWorld;
+use nro_swarm::accounts::load_accounts_file;
+use nro_swarm::bot::profile::FarmProfile;
+use nro_swarm::daemon::run_daemon;
+use nro_swarm::proxy::ProxyConfig;
+use nro_swarm::session::{run_farm_session, run_to_world, ServerEndpoint, SessionConfig, SessionOutcome};
+use nro_swarm::world::graph::MapGraph;
+use nro_swarm::world::shared::SharedWorld;
 
 fn resolve_assets_dir() -> PathBuf {
     for cand in [
@@ -59,6 +47,7 @@ async fn main() {
     while i < args.len() {
         match args[i].as_str() {
             "--daemon" => mode = "daemon".to_string(),
+            "--selftest" => mode = "selftest".to_string(),
             "--test-login" => mode = "test-login".to_string(),
             "--bench" => mode = "bench".to_string(),
             "--farm" => mode = "farm".to_string(),
@@ -110,8 +99,9 @@ async fn main() {
     }
 
     if mode == "help" {
-        println!("nro-swarm v0.2 (Rust Win32 IOCP Multi-Session Engine)");
+        println!("nro-swarm v2.6 (Rust Win32 IOCP Multi-Session Engine — Auto SKH, Win2012R2+)");
         println!("  --daemon     --assets <res_dir> (Go QLTK STDIN/STDOUT NDJSON daemon)");
+        println!("  --selftest   Run offline SKH/XMap/Proxy self-test");
         println!("  --test-login --accounts <file> --server sv6 --count 1 --proxy-file <file>");
         println!("  --bench      --accounts <file> --server sv6 --count 50 --hold 25 --proxy-file <file>");
         println!("  --farm       --accounts <file> --server sv6 --count 1 --farm-secs 120 --proxy-file <file>");
@@ -120,6 +110,22 @@ async fn main() {
 
     let world = SharedWorld::load(&assets_dir);
     let graph = Arc::new(MapGraph::nro_default());
+
+    if mode == "selftest" {
+        let sig = nro_swarm::ipc::compute_session_sig("acc_test");
+        let p = ProxyConfig::parse("http://u-country-VN-city-hanoi-session-abc12345:pw@127.0.0.1:8080")
+            .expect("proxy parse");
+        let wide = p.strip_sticky_city_filter().expect("strip city filter");
+        assert!(!wide.username.contains("-city-"));
+        assert_eq!(sig.len(), 16);
+        println!(
+            "NRO_SWARM_SELFTEST: PASS info={}B maps={} sig={}",
+            world.info_blob.len(),
+            world.map_grids.read().map(|g| g.len()).unwrap_or(0),
+            sig
+        );
+        return;
+    }
 
     if mode == "daemon" {
         run_daemon(world, graph).await;

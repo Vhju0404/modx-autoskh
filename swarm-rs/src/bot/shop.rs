@@ -20,6 +20,7 @@ pub enum WalletMode {
 #[derive(Clone, Debug)]
 struct GemLock {
     need_raw: i32,
+    #[allow(dead_code)]
     price: i32,
     mode: WalletMode,
     until_ms: i64,
@@ -38,6 +39,7 @@ pub struct SkhShopManager {
     cooldown_until: HashMap<String, i64>,
     trip_start_ms: i64,
     npc_arrived_ms: i64,
+    last_move_ms: i64,
     last_click_ms: i64,
     last_menu_ms: i64,
     buy_clicks: u32,
@@ -64,6 +66,7 @@ impl Default for SkhShopManager {
             cooldown_until: HashMap::new(),
             trip_start_ms: 0,
             npc_arrived_ms: 0,
+            last_move_ms: 0,
             last_click_ms: 0,
             last_menu_ms: 0,
             buy_clicks: 0,
@@ -274,7 +277,7 @@ impl SkhShopManager {
             return None;
         }
         let kind = self.active_kind.clone();
-        let max_trip = if kind == "title" { 150_000 } else { 65_000 };
+        let max_trip = if kind == "title" { 150_000 } else { 95_000 };
         if now_ms - self.trip_start_ms > max_trip {
             self.abort(&kind, now_ms, if kind == "title" { 600_000 } else { 60_000 });
             return None;
@@ -301,13 +304,12 @@ impl SkhShopManager {
         }
 
         let (target_map, npc_id, menu_hints): (u16, i16, &[&str]) = if kind == "charm" {
-            let dur = match prof.charm_duration.as_str() {
-                "1m" => "1thang",
-                "8h" => "8gio",
-                _ => "1gio",
+            let hints: &[&str] = match prof.charm_duration.as_str() {
+                "1m" => &["1thang", "cuahang"],
+                "8h" => &["8gio", "cuahang"],
+                _ => &["1gio", "cuahang"],
             };
-            let _ = dur;
-            ((st.gender.clamp(0, 2) as u16) + 42, 21, &["1gio", "8gio", "1thang", "cuahang"])
+            ((st.gender.clamp(0, 2) as u16) + 42, 21, hints)
         } else if kind == "title" && self.title_phase != 1 {
             (5, 39, &["danhhieu"])
         } else {
@@ -333,22 +335,35 @@ impl SkhShopManager {
 
         if st.map_id != target_map {
             nav.goto(target_map, st.map_id);
-            pkts.extend(nav.tick(st, graph, world, now_ms));
+            if crate::world::xmap_reset::try_soft_reset(nav, st, now_ms, pkts).is_none() {
+                pkts.extend(nav.tick(st, graph, world, now_ms));
+            }
             return Some(format!("Xmap tới Map {} ({})", target_map, kind));
         }
         if self.npc_arrived_ms == 0 {
             self.npc_arrived_ms = now_ms;
         }
         if let Some(npc) = st.npcs.iter().find(|n| n.template_id as i16 == npc_id).cloned() {
-            if (st.cx - npc.x).abs() > 40 {
-                st.cx = npc.x;
-                st.cy = npc.y;
-                pkts.push(tx::char_move(false, npc.x, Some(npc.y)));
+            if (st.cx - npc.x).abs() > 48 || (st.cy - npc.y).abs() > 60 {
+                if now_ms - self.last_move_ms >= 130 {
+                    self.last_move_ms = now_ms;
+                    let hop = if st.reset_point_count >= 2 { 48 } else { 96 };
+                    crate::world::nav_fast::fast_nav_move_to(st, npc.x, npc.y, true, hop, now_ms, pkts);
+                }
                 return Some(format!("Tới NPC {} ({})", npc_id, kind));
             }
         }
 
         if st.shop_open && !st.shop_items.is_empty() {
+            // Sync Bùa Thu Hút (`219`) active status whenever Bà Hạt Mít shop is open
+            if kind == "charm" {
+                if let Some(thu_hut) = st.shop_items.iter().find(|s| s.template_id == 219) {
+                    st.has_thu_hut = thu_hut
+                        .options
+                        .iter()
+                        .any(|o| matches!(o.id, 63 | 64 | 65 | 93 | 252) && o.param > 0);
+                }
+            }
             let buy_item = self.pick_shop_item(&kind, st, prof, now_ms);
             match buy_item {
                 ShopDecision::Done => {
@@ -378,14 +393,14 @@ impl SkhShopManager {
         }
 
         if let Some(menu) = st.menu.take() {
-            let idx = menu
-                .options
-                .iter()
-                .position(|o| {
-                    let f = fold_vi(o);
-                    menu_hints.iter().any(|h| f.contains(h))
-                })
-                .unwrap_or(0) as i8;
+            let mut pick: Option<usize> = None;
+            for hint in menu_hints {
+                if let Some(pos) = menu.options.iter().position(|o| fold_vi(o).contains(hint)) {
+                    pick = Some(pos);
+                    break;
+                }
+            }
+            let idx = pick.unwrap_or(0) as i8;
             self.last_menu_ms = now_ms;
             pkts.push(tx::confirm_menu(menu.npc_id, idx));
             return Some(format!("Chọn menu NPC {}", npc_id));

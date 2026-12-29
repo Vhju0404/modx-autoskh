@@ -132,7 +132,7 @@ func (m *Manager) SetAutoRunningWithMode(on bool, mode string) {
 		if normMode == "headless" {
 			m.addLog("INFO", "SYSTEM", "Bật Auto Xoay Vòng — Chế độ 👻 Ẩn tab (Rust IOCP)")
 		} else if normMode == "visible" {
-			m.addLog("INFO", "SYSTEM", "Bật Auto Xoay Vòng — Chế độ 👁 Hiện tab (.NET 10)")
+			m.addLog("INFO", "SYSTEM", "Bật Auto Xoay Vòng — Chế độ 👁 Hiện tab (Rust 30 FPS · Win2012+)")
 		} else {
 			m.addLog("INFO", "SYSTEM", "Bật chế độ tự động quản lý & xoay vòng dàn acc")
 		}
@@ -489,7 +489,7 @@ func (m *Manager) startOneInternal(accountID string, alreadyLockedLaunch bool) e
 			res = launcher.LaunchResult{PID: spid, HWND: 0, Title: "nro-swarm"}
 			usedSwarm = true
 		} else {
-			m.addLog("WARN", acc.Username, fmt.Sprintf("Swarm IOCP fallback sang NroClient250: %v", err))
+			m.addLog("WARN", acc.Username, fmt.Sprintf("Swarm IOCP fallback sang nro-client.exe: %v", err))
 		}
 	}
 	if !usedSwarm {

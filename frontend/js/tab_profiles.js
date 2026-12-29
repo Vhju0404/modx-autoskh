@@ -37,7 +37,7 @@ window.MX.ProfilesTab = (function () {
     const st = window.MX.state;
     const profiles = st.profiles || [];
     if (!activeId || !profiles.some((p) => p.id === activeId)) {
-      activeId = profiles[0]?.id || '';
+      activeId = (profiles[0] && profiles[0].id) || '';
     }
     const cur = profiles.find((p) => p.id === activeId);
     const esc = window.MX.esc;

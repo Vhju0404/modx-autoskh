@@ -199,6 +199,11 @@ func RunTrayLoop(cb TrayCallbacks) {
 		}
 	}
 	if hIcon == 0 {
+		if resName, err := syscall.UTF16PtrFromString("APP"); err == nil {
+			hIcon, _, _ = procLoadIconW.Call(hInst, uintptr(unsafe.Pointer(resName)))
+		}
+	}
+	if hIcon == 0 {
 		hIcon, _, _ = procLoadIconW.Call(0, idiApplication)
 	}
 	if loadedIconFromFile {

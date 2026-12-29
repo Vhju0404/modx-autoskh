@@ -232,6 +232,8 @@ pub struct SessionState {
     pub clan_id: i32,
     pub clan_name: String,
     pub hp_potion: i32,
+    pub stamina: i16,
+    pub max_stamina: i16,
 
     // Equipment, bag, box, skills
     pub skill_ids: Vec<i16>,
@@ -269,8 +271,17 @@ pub struct SessionState {
     pub is_new_member: bool,
     pub bag_part: i16,
     pub pending_sale_confirm: Option<(i8, i16)>,
+    pub pending_drop_confirm: Option<(i8, i8, i8)>,
     pub client_input: Option<ClientInputState>,
+    pub capsule_maps: Option<Vec<(String, String)>>,
+    pub transport_pending: bool,
+    pub transport_sent: bool,
+    pub transport_ready_at_ms: i64,
+    pub transport_expire_at_ms: i64,
+    pub has_thu_hut: bool,
     pub captcha: Option<CaptchaState>,
+    pub captcha_answered: bool,
+    pub captcha_feedback_event: Option<i8>,
     pub choose_chars: Vec<(i32, String)>,
     pub clan_candidates: Vec<(i32, String, i32, i32)>,
 
@@ -282,9 +293,22 @@ pub struct SessionState {
     pub kyc_have_name: i8,
     pub is_loading_map: bool,
     pub total_hits: u64,
+    pub mobs_killed: u64,
+    pub pick_tx: u64,
     pub last_exp_ms: i64,
     pub last_power_seen: i64,
+    pub last_attack_sent_ms: i64,
+    pub last_attack_mob_ids: Vec<u8>,
+    pub last_hit_confirm_ms: i64,
+    pub last_1hp_mob_id: Option<u8>,
+    pub last_1hp_at_ms: i64,
+    pub login_retry_after_ms: i64,
     pub reset_point_count: u32,
+    pub recent_reset_point_count: u32,
+    pub recent_reset_window_ms: i64,
+    pub last_reset_point_ms: i64,
+    pub can_auto_play: bool,
+    pub type_pk: i8,
 }
 
 impl Default for SessionState {
@@ -329,6 +353,8 @@ impl Default for SessionState {
             clan_id: -1,
             clan_name: String::new(),
             hp_potion: 0,
+            stamina: 0,
+            max_stamina: 0,
             skill_ids: Vec::new(),
             selected_skill_tpl: -1,
             skill_last_use_ms: HashMap::new(),
@@ -360,8 +386,17 @@ impl Default for SessionState {
             is_new_member: false,
             bag_part: -1,
             pending_sale_confirm: None,
+            pending_drop_confirm: None,
             client_input: None,
+            capsule_maps: None,
+            transport_pending: false,
+            transport_sent: false,
+            transport_ready_at_ms: 0,
+            transport_expire_at_ms: 0,
+            has_thu_hut: false,
             captcha: None,
+            captcha_answered: false,
+            captcha_feedback_event: None,
             choose_chars: Vec::new(),
             clan_candidates: Vec::new(),
             last_dialog: None,
@@ -371,9 +406,22 @@ impl Default for SessionState {
             kyc_have_name: 0,
             is_loading_map: false,
             total_hits: 0,
+            mobs_killed: 0,
+            pick_tx: 0,
             last_exp_ms: 0,
             last_power_seen: 0,
+            last_attack_sent_ms: 0,
+            last_attack_mob_ids: Vec::new(),
+            last_hit_confirm_ms: 0,
+            last_1hp_mob_id: None,
+            last_1hp_at_ms: 0,
+            login_retry_after_ms: 0,
             reset_point_count: 0,
+            recent_reset_point_count: 0,
+            recent_reset_window_ms: 0,
+            last_reset_point_ms: 0,
+            can_auto_play: false,
+            type_pk: 0,
         }
     }
 }
@@ -407,6 +455,14 @@ impl SessionState {
         }
     }
 
+    pub fn stamina_percent(&self) -> i32 {
+        if self.max_stamina <= 0 {
+            100
+        } else {
+            (((self.stamina.max(0) as i32) * 100) / (self.max_stamina as i32)).clamp(0, 100)
+        }
+    }
+
     pub fn has_bean_in_bag(&self) -> bool {
         self.hp_potion > 0
     }
@@ -437,5 +493,34 @@ impl SessionState {
 
     pub fn is_in_private_map(&self) -> bool {
         matches!(self.map_id, 3 | 11 | 17) && self.waypoints.is_empty()
+    }
+
+    pub fn is_tdlt_active(&self, now_ms: i64) -> bool {
+        self.can_auto_play || self.has_item_time(crate::bot::filter::ICON_TDLT, now_ms)
+    }
+
+    pub fn record_reset_point(&mut self, now_ms: i64) {
+        self.reset_point_count = self.reset_point_count.saturating_add(1);
+        if self.recent_reset_window_ms == 0 || now_ms - self.recent_reset_window_ms >= 15_000 {
+            self.recent_reset_window_ms = now_ms;
+            self.recent_reset_point_count = 1;
+        } else {
+            self.recent_reset_point_count = self.recent_reset_point_count.saturating_add(1);
+        }
+        self.last_reset_point_ms = now_ms;
+    }
+
+    /// Return bag slot index for Capsule Kỳ Bí (`194`) or Capsule Thường (`193`).
+    pub fn find_capsule_bag_slot(&self) -> Option<i8> {
+        for pref in [194i16, 193] {
+            for (i, slot) in self.bag.iter().enumerate() {
+                if let Some(it) = slot {
+                    if it.template_id == pref && it.quantity > 0 {
+                        return Some(if it.index_ui >= 0 { it.index_ui } else { i as i8 });
+                    }
+                }
+            }
+        }
+        None
     }
 }

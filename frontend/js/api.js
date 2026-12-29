@@ -64,7 +64,7 @@ window.MX.privacy = {
     return this.isOn() ? '••••••' : String(user);
   },
   maskText(text) {
-    let out = String(text ?? '');
+    let out = String(text === null || text === undefined ? '' : text);
     if (!this.isOn() || !out) return out;
     const st = window.MX.state || {};
     const rows = st.rows || [];
@@ -132,7 +132,7 @@ window.MX.toast = function (msg, kind = 'info') {
 };
 
 window.MX.esc = function (s) {
-  return String(s ?? '')
+  return String(s === null || s === undefined ? '' : s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

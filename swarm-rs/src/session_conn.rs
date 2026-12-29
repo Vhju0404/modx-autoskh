@@ -99,6 +99,9 @@ impl ServerEndpoint {
             "sv13" => ("dragon13.teamobi.com", 14446),
             "sv14" => ("dragon14.teamobi.com", 18001),
             "sv15" => ("dragon15.teamobi.com", 14445),
+            "super1" => ("super1.teamobi.com", 14445),
+            "super2" => ("super2.teamobi.com", 14445),
+            "super3" => ("dragonsuper3.teamobi.com", 17001),
             _ => ("dragon6.teamobi.com", 14445),
         };
         Self { id: lower, host: host.to_string(), port }
@@ -232,7 +235,13 @@ impl LiveConn {
     }
 }
 
-pub async fn apply_server_cmd(cmd: ServerCmd, fsm: &mut BotFsm, conn: &mut LiveConn, _now_ms: i64) -> bool {
+/// Sync SSOT command handler shared between `nro-swarm.exe` and `nro-client.exe`.
+/// Returns `(should_exit, captcha_chars_to_send)`.
+pub fn apply_server_cmd_sync(
+    cmd: ServerCmd,
+    fsm: &mut BotFsm,
+    st: &mut crate::state::SessionState,
+) -> (bool, Vec<char>) {
     match cmd.cmd.as_str() {
         "pause" => fsm.paused = true,
         "resume" => fsm.paused = false,
@@ -244,7 +253,11 @@ pub async fn apply_server_cmd(cmd: ServerCmd, fsm: &mut BotFsm, conn: &mut LiveC
         }
         "account_update" => {
             if let Some(m) = cmd.data.get("map_id").and_then(|v| v.as_i64()) {
-                fsm.override_map_id = if m >= 0 { Some(m as u16) } else { None };
+                let next = if m >= 0 { Some(m as u16) } else { None };
+                if next != fsm.override_map_id {
+                    fsm.override_map_id = next;
+                    fsm.cancel_nav();
+                }
             }
             if let Some(zm) = cmd.data.get("zone_mode").and_then(|v| v.as_str()) {
                 fsm.override_zone_mode = zm.to_string();
@@ -261,14 +274,24 @@ pub async fn apply_server_cmd(cmd: ServerCmd, fsm: &mut BotFsm, conn: &mut LiveC
         "force_sell" => fsm.pending_force_sell = true,
         "captcha_answer" => {
             if let Some(ans) = cmd.data.get("answer").and_then(|v| v.as_str()) {
-                for ch in ans.trim().chars() {
-                    let _ = conn.send(&tx::mob_captcha_char(ch)).await;
-                    sleep(Duration::from_millis(150)).await;
+                let trimmed = ans.trim();
+                if !trimmed.is_empty() {
+                    st.captcha_answered = true;
+                    return (false, trimmed.chars().collect());
                 }
             }
         }
-        "exit" => return true,
+        "exit" => return (true, Vec::new()),
         _ => {}
     }
-    false
+    (false, Vec::new())
+}
+
+pub async fn apply_server_cmd(cmd: ServerCmd, fsm: &mut BotFsm, st: &mut crate::state::SessionState, conn: &mut LiveConn, _now_ms: i64) -> bool {
+    let (should_exit, cap_chars) = apply_server_cmd_sync(cmd, fsm, st);
+    for ch in cap_chars {
+        let _ = conn.send(&tx::mob_captcha_char(ch)).await;
+        sleep(Duration::from_millis(150)).await;
+    }
+    should_exit
 }

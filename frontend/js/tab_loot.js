@@ -131,8 +131,10 @@ window.MX.LootTab = (function () {
       return hay.includes(q);
     });
 
-    const prevAccScroll = document.getElementById('loot-acc-scroll')?.scrollTop || 0;
-    const prevHistScroll = document.getElementById('loot-hist-scroll')?.scrollTop || 0;
+    const prevAccEl = document.getElementById('loot-acc-scroll');
+    const prevHistEl = document.getElementById('loot-hist-scroll');
+    const prevAccScroll = prevAccEl ? prevAccEl.scrollTop : 0;
+    const prevHistScroll = prevHistEl ? prevHistEl.scrollTop : 0;
     const bodyEl = document.getElementById('loot-dynamic-body');
     if (!bodyEl) return;
 

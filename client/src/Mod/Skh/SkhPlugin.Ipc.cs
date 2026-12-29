@@ -47,7 +47,11 @@ namespace Mod.Skh
                     break;
                 case "captcha_answer":
                     string ans = TryGetStr(cmd.RawDataJson, "answer", "");
-                    if (!string.IsNullOrEmpty(ans)) ModHost.SubmitCaptchaAnswer(ans);
+                    if (!string.IsNullOrEmpty(ans))
+                    {
+                        aiCaptchaAnswered = true;
+                        ModHost.SubmitCaptchaAnswer(ans);
+                    }
                     break;
                 case "exit":
                     try { Session_ME.gI().close(); } catch { }

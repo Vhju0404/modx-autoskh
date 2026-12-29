@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hteam/modx-autoskh/internal/tlsroots"
 	"io"
 	"net/http"
 	"net/url"
@@ -35,7 +36,7 @@ func CheckKey(ctx context.Context, rawURL, apiKey string) CheckResult {
 	}
 	key := strings.TrimSpace(apiKey)
 	origin := parsed.Scheme + "://" + parsed.Host
-	client := &http.Client{Timeout: checkTimeout}
+	client := tlsroots.NewHTTPClient(checkTimeout)
 
 	if key == "" {
 		return checkWithoutKey(ctx, client, origin)

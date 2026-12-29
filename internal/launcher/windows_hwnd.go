@@ -168,7 +168,7 @@ func enumCloseCrashDialogsProc(hwnd uintptr, lparam uintptr) uintptr {
 		_, _, _ = procPostMessageW.Call(hwnd, wmClose, 0, 0)
 		return 1
 	}
-	if strings.Contains(title, "nroclient250.exe") {
+	if strings.Contains(title, "nro-client.exe") || strings.Contains(title, "nro-swarm.exe") || strings.Contains(title, "nroclient250.exe") {
 		var clsBuf [64]uint16
 		cn, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&clsBuf[0])), uintptr(len(clsBuf)))
 		cls := ""

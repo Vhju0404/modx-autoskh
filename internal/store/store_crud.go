@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -324,6 +325,7 @@ func readJSON(path string, target interface{}) error {
 	if err != nil {
 		return err
 	}
+	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	return json.Unmarshal(b, target)
 }
 

@@ -422,7 +422,7 @@ window.MX.AccountsTab = (function () {
                   window.MX.toast('👻 Đang chạy ẩn tab (Rust IOCP Multi-Session)...', 'ok');
                 } else {
                   await window.MX.api.StartVisible([id]);
-                  window.MX.toast('👁 Đang mở hiện tab (.NET 10)...', 'ok');
+                  window.MX.toast('👁 Đang mở hiện tab (Rust 30 FPS)...', 'ok');
                 }
               });
               return;

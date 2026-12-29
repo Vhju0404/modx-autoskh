@@ -67,24 +67,28 @@ func (m *Manager) handleTelemetry(accountID string, t protocol.TelemetryPayload)
 	rt.HPMax = t.HPMax
 	rt.MP = t.MP
 	rt.MPMax = t.MPMax
-	rt.Power = t.Power
-	rt.Gold = t.Gold
-	rt.Gem = t.Gem
-	rt.GemLock = t.GemLock
-	rt.TDLTMinutes = t.TDLTMinutes
-	rt.HasTDLTActive = t.HasTDLTActive
-	rt.HasLuckyGrass = t.HasLuckyGrass
-	rt.IsNewMember = t.IsNewMember
-	rt.MamRemain = t.MamRemain
-	rt.LuckPercent = t.LuckPercent
-	rt.LuckDetail = t.LuckDetail
-	rt.TitleName = t.TitleName
-	rt.TitleRemain = t.TitleRemain
-	rt.TitleExpiryMs = t.TitleExpiryMs
-	rt.BagUsed = t.BagUsed
-	rt.BagMax = t.BagMax
-	rt.BoxUsed = t.BoxUsed
-	rt.BoxMax = t.BoxMax
+	// Chan telemetry pre-world (bag_max=0 & box_max=0) xoa trang chi so da nap truoc do.
+	hasWorldStats := t.BagMax > 0 || t.BoxMax > 0 || t.LootReady
+	if hasWorldStats || rt.Power == 0 {
+		rt.Power = t.Power
+		rt.Gold = t.Gold
+		rt.Gem = t.Gem
+		rt.GemLock = t.GemLock
+		rt.TDLTMinutes = t.TDLTMinutes
+		rt.HasTDLTActive = t.HasTDLTActive
+		rt.HasLuckyGrass = t.HasLuckyGrass
+		rt.IsNewMember = t.IsNewMember
+		rt.MamRemain = t.MamRemain
+		rt.LuckPercent = t.LuckPercent
+		rt.LuckDetail = t.LuckDetail
+		rt.TitleName = t.TitleName
+		rt.TitleRemain = t.TitleRemain
+		rt.TitleExpiryMs = t.TitleExpiryMs
+		rt.BagUsed = t.BagUsed
+		rt.BagMax = t.BagMax
+		rt.BoxUsed = t.BoxUsed
+		rt.BoxMax = t.BoxMax
+	}
 	rt.FSMState = t.FSMState
 	rt.StatusText = t.StatusText
 	rt.Paused = t.Paused
@@ -139,6 +143,12 @@ func (m *Manager) handleEvent(accountID string, e protocol.EventPayload) {
 	cfg := m.store.GetSettings()
 
 	switch e.Kind {
+	case "captcha_result":
+		msg := strings.ToLower(strings.TrimSpace(e.Message))
+		if msg == "ok" || msg == "wrong" {
+			m.reportCaptchaOutcome(accountID, msg == "ok")
+		}
+		return
 	case "box_full":
 		_ = m.store.MarkAccountDone(accountID, true, "Full rương nhà")
 		m.mu.Lock()
@@ -290,6 +300,7 @@ func (m *Manager) handleEvent(accountID string, e protocol.EventPayload) {
 }
 
 func (m *Manager) handleDisconnect(accountID string) {
+	m.clearCaptchaFeedback(accountID)
 	_, exists := m.store.GetAccountByID(accountID)
 	m.mu.Lock()
 	if !exists {

@@ -147,6 +147,146 @@ struct TelemetryBody {
     loot: Vec<LootDto>,
 }
 
+pub fn build_hello_json(account_id: &str, username: &str) -> Option<String> {
+    serde_json::to_string(&HelloMsg {
+        msg_type: "hello",
+        account_id,
+        username,
+        pid: std::process::id(),
+        sig: compute_session_sig(account_id),
+    })
+    .ok()
+}
+
+pub fn build_event_json(account_id: &str, username: &str, kind: &str, message: &str) -> Option<String> {
+    serde_json::to_string(&EventWrap {
+        msg_type: "event",
+        account_id,
+        username,
+        payload: EventBody { kind, message },
+    })
+    .ok()
+}
+
+pub fn build_captcha_json(
+    account_id: &str,
+    username: &str,
+    request_id: &str,
+    png_bytes: &[u8],
+    hint: &str,
+) -> Option<String> {
+    serde_json::to_string(&CaptchaWrap {
+        msg_type: "captcha",
+        account_id,
+        username,
+        payload: CaptchaBody {
+            request_id,
+            image_b64: base64_encode(png_bytes),
+            hint,
+        },
+    })
+    .ok()
+}
+
+pub fn format_remain_ms(ms: i64) -> String {
+    if ms <= 0 {
+        return String::new();
+    }
+    let h = ms / 3_600_000;
+    if h >= 24 {
+        format!("{}n {}g", h / 24, h % 24)
+    } else if h > 0 {
+        format!("{}g {}p", h, (ms / 60_000) % 60)
+    } else {
+        format!("{}p", (ms / 60_000).max(1))
+    }
+}
+
+pub fn build_telemetry_json(
+    account_id: &str,
+    username: &str,
+    st: &SessionState,
+    fsm: &BotFsm,
+    world: &Arc<SharedWorld>,
+    proxy_label: &str,
+    now_ms: i64,
+    black_screen: bool,
+) -> Option<String> {
+    let in_game = st.in_world();
+    let mut loot = Vec::new();
+    if in_game {
+        collect_loot(&st.bag, "bag", world, &mut loot);
+        collect_loot(&st.box_items, "box", world, &mut loot);
+    }
+    let has_clover = in_game && st.has_item_time(ICON_CLOVER, now_ms);
+    let title_active = fsm.shop.title_expiry_ms > now_ms || st.bag_part == 254;
+    let luck_pct = if has_clover { 100 } else { 0 } + if title_active { 20 } else { 0 };
+    let title_remain = if fsm.shop.title_expiry_ms > now_ms {
+        format_remain_ms(fsm.shop.title_expiry_ms - now_ms)
+    } else {
+        String::new()
+    };
+    let mam_remain = if fsm.set_deadline_ms > now_ms {
+        format_remain_ms(fsm.set_deadline_ms - now_ms)
+    } else {
+        String::new()
+    };
+    let body = TelemetryBody {
+        char_name: if in_game { st.char_name.clone() } else { String::new() },
+        gender: if in_game { st.gender } else { 0 },
+        map_id: if in_game { st.map_id as i32 } else { -1 },
+        map_name: if in_game { st.map_name.clone() } else { String::new() },
+        zone_id: if in_game { st.zone_id } else { -1 },
+        zone_players: if in_game { st.count_other_players() + 1 } else { 0 },
+        zone_max: 15,
+        cx: if in_game { st.cx } else { 0 },
+        cy: if in_game { st.cy } else { 0 },
+        in_private_map: in_game && st.is_in_private_map(),
+        ticket_remain: String::new(),
+        last_exp_sec: fsm.last_exp_sec(now_ms),
+        hits_per_min: fsm.hits_per_min(now_ms),
+        total_hits: st.total_hits,
+        target_mob: fsm.target_mob_name.clone(),
+        active_skill: fsm.active_skill_name.clone(),
+        hp: if in_game { st.hp } else { 0 },
+        hp_max: if in_game { st.hp_max } else { 0 },
+        mp: if in_game { st.mp } else { 0 },
+        mp_max: if in_game { st.mp_max } else { 0 },
+        power: if in_game { st.power } else { 0 },
+        gold: if in_game { st.xu } else { 0 },
+        gem: if in_game { st.luong } else { 0 },
+        gem_lock: if in_game { st.luong_khoa } else { 0 },
+        tdlt_minutes: if in_game { tdlt_minutes_in_bag(st) } else { 0 },
+        has_tdlt_active: in_game && st.has_item_time(ICON_TDLT, now_ms),
+        has_lucky_grass: has_clover,
+        is_new_member: in_game && st.is_new_member,
+        mam_remain,
+        luck_percent: luck_pct,
+        luck_detail: String::new(),
+        title_name: fsm.shop.title_name.clone(),
+        title_remain,
+        title_expiry_ms: fsm.shop.title_expiry_ms,
+        bag_used: st.bag.iter().filter(|s| s.is_some()).count(),
+        bag_max: st.bag.len(),
+        box_used: st.box_items.iter().filter(|s| s.is_some()).count(),
+        box_max: st.box_items.len(),
+        fsm_state: fsm.fsm_state.clone(),
+        status_text: fsm.status_text.clone(),
+        paused: fsm.paused,
+        black_screen,
+        active_proxy: proxy_label.to_string(),
+        loot_ready: in_game,
+        loot,
+    };
+    serde_json::to_string(&TelemetryWrap {
+        msg_type: "telemetry",
+        account_id,
+        username,
+        payload: body,
+    })
+    .ok()
+}
+
 pub struct HubBridge {
     account_id: String,
     username: String,
@@ -241,13 +381,7 @@ impl HubBridge {
     }
 
     pub fn send_event(&self, kind: &str, message: &str) {
-        let wrap = EventWrap {
-            msg_type: "event",
-            account_id: &self.account_id,
-            username: &self.username,
-            payload: EventBody { kind, message },
-        };
-        if let Ok(line) = serde_json::to_string(&wrap) {
+        if let Some(line) = build_event_json(&self.account_id, &self.username, kind, message) {
             let _ = self.out_tx.try_send(line);
         }
     }
@@ -255,76 +389,14 @@ impl HubBridge {
     pub fn send_captcha(&mut self, png_bytes: &[u8], hint: &str) -> String {
         self.cap_seq += 1;
         let req_id = format!("cap_rs_{}_{}", std::process::id(), self.cap_seq);
-        let wrap = CaptchaWrap {
-            msg_type: "captcha",
-            account_id: &self.account_id,
-            username: &self.username,
-            payload: CaptchaBody { request_id: &req_id, image_b64: base64_encode(png_bytes), hint },
-        };
-        if let Ok(line) = serde_json::to_string(&wrap) {
+        if let Some(line) = build_captcha_json(&self.account_id, &self.username, &req_id, png_bytes, hint) {
             let _ = self.out_tx.try_send(line);
         }
         req_id
     }
 
     pub fn send_telemetry(&self, st: &SessionState, fsm: &mut BotFsm, world: &Arc<SharedWorld>, proxy_label: &str, now_ms: i64) {
-        let in_game = st.in_world();
-        let mut loot = Vec::new();
-        if in_game {
-            collect_loot(&st.bag, "bag", world, &mut loot);
-            collect_loot(&st.box_items, "box", world, &mut loot);
-        }
-        let has_clover = in_game && st.has_item_time(ICON_CLOVER, now_ms);
-        let luck_pct = if has_clover { 100 } else { 0 } + if fsm.shop.title_expiry_ms > now_ms || st.bag_part == 254 { 20 } else { 0 };
-        let body = TelemetryBody {
-            char_name: if in_game { st.char_name.clone() } else { String::new() },
-            gender: if in_game { st.gender } else { 0 },
-            map_id: if in_game { st.map_id as i32 } else { -1 },
-            map_name: if in_game { st.map_name.clone() } else { String::new() },
-            zone_id: if in_game { st.zone_id } else { -1 },
-            zone_players: if in_game { st.count_other_players() + 1 } else { 0 },
-            zone_max: 15,
-            cx: if in_game { st.cx } else { 0 },
-            cy: if in_game { st.cy } else { 0 },
-            in_private_map: in_game && st.is_in_private_map(),
-            ticket_remain: String::new(),
-            last_exp_sec: fsm.last_exp_sec(now_ms),
-            hits_per_min: fsm.hits_per_min(now_ms),
-            total_hits: st.total_hits,
-            target_mob: fsm.target_mob_name.clone(),
-            active_skill: fsm.active_skill_name.clone(),
-            hp: if in_game { st.hp } else { 0 },
-            hp_max: if in_game { st.hp_max } else { 0 },
-            mp: if in_game { st.mp } else { 0 },
-            mp_max: if in_game { st.mp_max } else { 0 },
-            power: if in_game { st.power } else { 0 },
-            gold: if in_game { st.xu } else { 0 },
-            gem: if in_game { st.luong } else { 0 },
-            gem_lock: if in_game { st.luong_khoa } else { 0 },
-            tdlt_minutes: if in_game { tdlt_minutes_in_bag(st) } else { 0 },
-            has_tdlt_active: in_game && st.has_item_time(ICON_TDLT, now_ms),
-            has_lucky_grass: has_clover,
-            is_new_member: in_game && st.is_new_member,
-            mam_remain: String::new(),
-            luck_percent: luck_pct,
-            luck_detail: String::new(),
-            title_name: fsm.shop.title_name.clone(),
-            title_remain: String::new(),
-            title_expiry_ms: fsm.shop.title_expiry_ms,
-            bag_used: st.bag.iter().filter(|s| s.is_some()).count(),
-            bag_max: st.bag.len(),
-            box_used: st.box_items.iter().filter(|s| s.is_some()).count(),
-            box_max: st.box_items.len(),
-            fsm_state: fsm.fsm_state.clone(),
-            status_text: fsm.status_text.clone(),
-            paused: fsm.paused,
-            black_screen: true,
-            active_proxy: proxy_label.to_string(),
-            loot_ready: in_game,
-            loot,
-        };
-        let wrap = TelemetryWrap { msg_type: "telemetry", account_id: &self.account_id, username: &self.username, payload: body };
-        if let Ok(line) = serde_json::to_string(&wrap) {
+        if let Some(line) = build_telemetry_json(&self.account_id, &self.username, st, fsm, world, proxy_label, now_ms, true) {
             let _ = self.out_tx.try_send(line);
         }
     }

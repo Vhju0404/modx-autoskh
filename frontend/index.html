@@ -8,6 +8,15 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <div id="ie-warn" style="display:none;padding:18px;margin:16px;background:#7f1d1d;color:#fff;border:1px solid #f87171;border-radius:8px;font-family:Segoe UI,Tahoma,sans-serif;font-size:14px;">
+    <b>Trình duyệt Internet Explorer quá cũ (Windows Server 2012 R2):</b> Vui lòng mở địa chỉ QLTK này bằng <b>Chrome</b>, <b>Firefox</b>, <b>Cốc Cốc</b> hoặc <b>Edge</b> để sử dụng đầy đủ giao diện.
+  </div>
+  <script>
+    if (window.document && document.documentMode) {
+      var w = document.getElementById('ie-warn');
+      if (w) w.style.display = 'block';
+    }
+  </script>
   <div class="app-shell">
     <!-- Sidebar Trái: Thương Hiệu + Điều Hướng 5 Tab -->
     <aside class="sidebar">

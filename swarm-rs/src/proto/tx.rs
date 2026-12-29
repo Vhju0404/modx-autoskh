@@ -154,6 +154,18 @@ pub fn get_map_offline() -> Packet {
     Packet { cmd: -33, data: Vec::new() }
 }
 
+/// `Service.requestMapSelect(selected)` -> `cmd=-91`.
+pub fn request_map_select(selected: i8) -> Packet {
+    let mut w = Writer::with_capacity(1);
+    w.write_i8(selected);
+    pkt(-91, w)
+}
+
+/// `Service.transportNow()` -> `cmd=-105` (fallback after free flight timeout).
+pub fn transport_now() -> Packet {
+    Packet { cmd: -105, data: Vec::new() }
+}
+
 pub fn open_ui_zone() -> Packet {
     Packet { cmd: 29, data: Vec::new() }
 }
@@ -172,10 +184,36 @@ pub fn select_skill(skill_template_id: i16) -> Packet {
 
 /// `Service.sendPlayerAttack(vMob, empty)` -> `cmd=54`.
 pub fn attack_mob(mob_id: u8, cdir: i8) -> Packet {
-    let mut w = Writer::with_capacity(4);
-    w.write_u8(mob_id);
+    attack_mobs(&[mob_id], cdir)
+}
+
+pub fn attack_mobs(mob_ids: &[u8], cdir: i8) -> Packet {
+    let mut w = Writer::with_capacity(mob_ids.len() + 2);
+    for &id in mob_ids {
+        w.write_u8(id);
+    }
     w.write_i8(cdir);
     pkt(54, w)
+}
+
+/// `Service.skill_not_focus(status)` -> `cmd=-45`.
+pub fn skill_not_focus(status: i8) -> Packet {
+    let mut w = Writer::with_capacity(1);
+    w.write_i8(status);
+    pkt(-45, w)
+}
+
+/// `Service.new_skill_not_focus(tpl, dir, x, y)` -> `cmd=-45` (status=20, type=4 special skills).
+pub fn new_skill_not_focus(tpl_id: i8, cx: i16, cy: i16, dir: i8, tx: i16, ty: i16) -> Packet {
+    let mut w = Writer::with_capacity(11);
+    w.write_i8(20);
+    w.write_i8(tpl_id);
+    w.write_i16(cx);
+    w.write_i16(cy);
+    w.write_i8(dir);
+    w.write_i16(tx);
+    w.write_i16(ty);
+    pkt(-45, w)
 }
 
 /// `Service.sendPlayerAttack(empty, vChar)` -> `cmd=-60`.
@@ -313,12 +351,14 @@ pub fn clan_message(msg_type: i8, text: Option<&str>, clan_id: i32) -> Packet {
     pkt(-51, w)
 }
 
-/// `Service.buyItem(type, id, quantity)` -> `cmd=6`.
+/// `Service.buyItem(type, id, quantity)` -> `cmd=6` (only writes `quantity` when > 1, matching `Service.cs:1149`).
 pub fn buy_item(buy_type: i8, template_id: i16, quantity: i16) -> Packet {
-    let mut w = Writer::with_capacity(6);
+    let mut w = Writer::with_capacity(if quantity > 1 { 5 } else { 3 });
     w.write_i8(buy_type);
     w.write_i16(template_id);
-    w.write_i16(quantity);
+    if quantity > 1 {
+        w.write_i16(quantity);
+    }
     pkt(6, w)
 }
 

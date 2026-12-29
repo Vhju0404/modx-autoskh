@@ -54,21 +54,29 @@ func resolveBaseDir() string {
 	return baseDir
 }
 
-func (a *App) startup() {
+func (a *App) startup(dataDirOverride string, socketPortOverride int) error {
 	baseDir := resolveBaseDir()
 	if baseDir != "." {
 		_ = os.Chdir(baseDir)
 	}
-	dataDir := filepath.Join(baseDir, "data")
+	dataDir := dataDirOverride
+	if dataDir == "" {
+		dataDir = filepath.Join(baseDir, "data")
+	}
 
 	st, err := store.New(dataDir)
 	if err != nil {
-		panic(err)
+		return err
+	}
+	if socketPortOverride >= 1024 && socketPortOverride <= 65535 {
+		cfg := st.GetSettings()
+		cfg.SocketPort = socketPortOverride
+		_ = st.SaveSettings(cfg)
 	}
 	a.store = st
 	a.mgr = manager.New(st, a.scheduleUIEmit)
 	a.started.Store(true)
-	_ = a.mgr.Start()
+	return a.mgr.Start()
 }
 
 func (a *App) shutdown() {

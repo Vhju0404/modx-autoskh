@@ -20,6 +20,7 @@ rms/
 /release/
 
 # Build outputs (.NET 10 / Rust / Go)
+target/
 /client/dist/
 /client/src/bin/
 /client/src/obj/

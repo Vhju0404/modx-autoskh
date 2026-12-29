@@ -34,6 +34,7 @@ func (m *Manager) handleCaptcha(accountID string, req protocol.CaptchaPayload) {
 	if !cfg.CaptchaAutoSolve {
 		return
 	}
+	m.onNewCaptchaImageForFeedback(accountID, req.ImageB64)
 
 	apiKey := strings.TrimSpace(cfg.CaptchaAPIKey)
 	apiURL := captcha.EffectiveURL(cfg.CaptchaURL)
@@ -73,7 +74,8 @@ func (m *Manager) handleCaptcha(accountID string, req protocol.CaptchaPayload) {
 		ctx, cancel := context.WithTimeout(m.ctx, 16*time.Second)
 		defer cancel()
 
-		ans, ms, err := captcha.SolveBase64(ctx, apiURL, apiKey, req.ImageB64)
+		res, err := captcha.SolveBase64WithMeta(ctx, apiURL, apiKey, req.ImageB64)
+		ans, ms := res.Answer, res.LatencyMs
 		if err != nil {
 			m.addLog("WARN", uname, fmt.Sprintf("Giải Captcha lỗi (%dms): %s", ms, err.Error()))
 			_ = m.hub.SendTo(accountID, protocol.ServerCmd{
@@ -82,6 +84,7 @@ func (m *Manager) handleCaptcha(accountID string, req protocol.CaptchaPayload) {
 			})
 			return
 		}
+		m.recordCaptchaSolved(accountID, res.SampleID, ans, req.ImageB64, apiURL, apiKey)
 
 		m.mu.Lock()
 		rt := m.getOrCreateRuntimeLocked(accountID)

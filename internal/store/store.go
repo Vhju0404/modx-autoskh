@@ -129,6 +129,23 @@ func (s *Store) LoadAll() error {
 	if err := readJSON(filepath.Join(s.dataDir, "servers.json"), &s.Servers); err != nil || len(s.Servers) == 0 {
 		s.Servers = DefaultOfficialServers()
 		_ = writeJSONAtomic(filepath.Join(s.dataDir, "servers.json"), s.Servers)
+	} else {
+		hasSuper3 := false
+		for _, sv := range s.Servers {
+			if strings.EqualFold(sv.ID, "super3") {
+				hasSuper3 = true
+				break
+			}
+		}
+		if !hasSuper3 {
+			for _, dsv := range DefaultOfficialServers() {
+				if dsv.ID == "super3" {
+					s.Servers = append(s.Servers, dsv)
+					_ = writeJSONAtomic(filepath.Join(s.dataDir, "servers.json"), s.Servers)
+					break
+				}
+			}
+		}
 	}
 
 	if err := readJSON(filepath.Join(s.dataDir, "profiles.json"), &s.Profiles); err != nil || len(s.Profiles) == 0 {
@@ -180,8 +197,9 @@ func (s *Store) LoadAll() error {
 			s.Settings.ScheduleWindows = DefaultScheduleWindows()
 			dirty = true
 		}
-		if s.Settings.GameExePath == "" || !strings.HasSuffix(strings.ToLower(strings.TrimSpace(s.Settings.GameExePath)), "nroclient250.exe") {
-			s.Settings.GameExePath = `game\NroClient250.exe`
+		lowExe := strings.ToLower(strings.TrimSpace(s.Settings.GameExePath))
+		if lowExe == "" || strings.HasSuffix(lowExe, "nroclient250.exe") || strings.Contains(lowExe, "dragonboy_vn_") {
+			s.Settings.GameExePath = `game\nro-client.exe`
 			dirty = true
 		}
 		if dirty {

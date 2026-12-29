@@ -60,7 +60,7 @@ window.MX = window.MX || {};
                 window.MX.toast(`👻 Đang chạy ẩn tab ${ids.length} acc (Rust IOCP)...`, 'ok');
               } else {
                 await window.MX.api.StartVisible(ids);
-                window.MX.toast(`👁 Đang mở hiện tab ${ids.length} acc (.NET 10)...`, 'ok');
+                window.MX.toast(`👁 Đang mở hiện tab ${ids.length} acc (Rust 30 FPS)...`, 'ok');
               }
             }
           );

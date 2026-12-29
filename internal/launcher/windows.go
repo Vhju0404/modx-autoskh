@@ -118,37 +118,63 @@ func ReleaseSingleInstance(h uintptr) {
 	}
 }
 
-// OpenAppWindow mở giao diện QLTK dạng cửa sổ app gọn gàng (Edge/Chrome --app) hoặc trình duyệt mặc định (Win 2012 R2).
+// OpenAppWindow mở giao diện QLTK dạng cửa sổ app gọn gàng (Edge/Chrome/Cốc Cốc/Brave --app, Firefox, hoặc fallback Win 2012 R2).
 func OpenAppWindow(url string) {
 	pf := os.Getenv("ProgramFiles")
 	pf86 := os.Getenv("ProgramFiles(x86)")
 	localApp := os.Getenv("LOCALAPPDATA")
 
-	candidates := []string{
-		filepath.Join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
-		filepath.Join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
-		filepath.Join(pf, "Google", "Chrome", "Application", "chrome.exe"),
-		filepath.Join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
-		filepath.Join(localApp, "Google", "Chrome", "Application", "chrome.exe"),
-		filepath.Join(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+	type browserCand struct {
+		path    string
+		appMode bool
 	}
-	for _, exe := range candidates {
+	candidates := []browserCand{
+		{FindBrowserFromRegistry("msedge.exe"), true},
+		{FindBrowserFromRegistry("chrome.exe"), true},
+		{FindBrowserFromRegistry("browser.exe"), true},
+		{FindBrowserFromRegistry("brave.exe"), true},
+		{filepath.Join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"), true},
+		{filepath.Join(pf, "Microsoft", "Edge", "Application", "msedge.exe"), true},
+		{filepath.Join(pf, "Google", "Chrome", "Application", "chrome.exe"), true},
+		{filepath.Join(pf86, "Google", "Chrome", "Application", "chrome.exe"), true},
+		{filepath.Join(localApp, "Google", "Chrome", "Application", "chrome.exe"), true},
+		{filepath.Join(localApp, "CocCoc", "Browser", "Application", "browser.exe"), true},
+		{filepath.Join(pf86, "CocCoc", "Browser", "Application", "browser.exe"), true},
+		{filepath.Join(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"), true},
+		{filepath.Join(localApp, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"), true},
+		{FindBrowserFromRegistry("firefox.exe"), false},
+		{filepath.Join(pf, "Mozilla Firefox", "firefox.exe"), false},
+		{filepath.Join(pf86, "Mozilla Firefox", "firefox.exe"), false},
+	}
+	seen := make(map[string]bool, len(candidates))
+	for _, c := range candidates {
+		exe := strings.TrimSpace(c.path)
 		if exe == "" {
 			continue
 		}
-		if _, err := os.Stat(exe); err == nil {
-			cmd := exec.Command(exe,
-				"--app="+url,
-				"--window-size=1360,840",
-				"--disable-extensions",
-			)
+		key := strings.ToLower(exe)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if st, err := os.Stat(exe); err == nil && !st.IsDir() {
+			var cmd *exec.Cmd
+			if c.appMode {
+				cmd = exec.Command(exe,
+					"--app="+url,
+					"--window-size=1360,840",
+					"--disable-extensions",
+				)
+			} else {
+				cmd = exec.Command(exe, url)
+			}
 			if err := cmd.Start(); err == nil {
 				go func() { _ = cmd.Wait() }()
 				return
 			}
 		}
 	}
-	// Fallback cho VPS Win Server 2012 R2 không có Edge/Chrome
+	// Fallback cho VPS Win Server 2012 R2 không có Edge/Chrome/Firefox
 	cmd := exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url)
 	if err := cmd.Start(); err == nil {
 		go func() { _ = cmd.Wait() }()
@@ -179,7 +205,7 @@ func FormatProxyURI(raw, proxyType string) string {
 	return s
 }
 
-// StartGame ghi profile JSON riêng của acc rồi mở NroClient250.exe (--stdin-launch, 0 lộ pass CLI).
+// StartGame ghi profile JSON riêng của acc rồi mở game\nro-client.exe thuần Rust 30 FPS (--stdin-launch, 0 lộ pass CLI).
 func StartGame(spec LaunchSpec) (LaunchResult, error) {
 	exePath := spec.GameExePath
 	if !filepath.IsAbs(exePath) {
@@ -205,7 +231,27 @@ func StartGame(spec LaunchSpec) (LaunchResult, error) {
 		}
 	}
 	if _, err := os.Stat(exePath); err != nil {
-		return LaunchResult{}, fmt.Errorf("không tìm thấy file game: %s", exePath)
+		// Fallback an toàn về game\nro-client.exe nếu cấu hình cũ còn trỏ tới Dragonboy/NroClient250 đã bỏ
+		fallback := ""
+		if wd, wErr := os.Getwd(); wErr == nil {
+			cand := filepath.Join(wd, "game", "nro-client.exe")
+			if _, e2 := os.Stat(cand); e2 == nil {
+				fallback = cand
+			}
+		}
+		if fallback == "" {
+			if selfExe, sErr := os.Executable(); sErr == nil {
+				cand := filepath.Join(filepath.Dir(selfExe), "game", "nro-client.exe")
+				if _, e2 := os.Stat(cand); e2 == nil {
+					fallback = cand
+				}
+			}
+		}
+		if fallback != "" {
+			exePath = fallback
+		} else {
+			return LaunchResult{}, fmt.Errorf("không tìm thấy file game: %s", exePath)
+		}
 	}
 
 	profilePath := filepath.Join(spec.RuntimeDir, fmt.Sprintf("profile_%s.json", sanitizeFile(spec.Account.ID)))

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::proto::codec::{Packet, Reader};
 use crate::proto::tx;
 use crate::state::*;
-use crate::world::shared::SharedWorld;
+use crate::world::shared::{is_air_map, SharedWorld};
 
 pub fn handle_map_info(
     rd: &mut Reader<'_>,
@@ -15,10 +15,16 @@ pub fn handle_map_info(
     replies: &mut Vec<Packet>,
 ) -> io::Result<()> {
     st.is_loading_map = true;
+    st.transport_pending = false;
+    st.transport_sent = false;
+    st.transport_ready_at_ms = 0;
+    st.transport_expire_at_ms = 0;
     st.menu = None;
     st.popup_text = None;
+    st.capsule_maps = None;
     st.shop_open = false;
     st.pending_sale_confirm = None;
+    st.pending_drop_confirm = None;
     st.magic_tree = MagicTreeState::default();
     st.others.clear();
     st.items.clear();
@@ -161,12 +167,26 @@ pub fn parse_load_info_map(
 
     st.is_loading_map = false;
     st.reset_point_count = 0;
+    st.recent_reset_point_count = 0;
+    st.recent_reset_window_ms = 0;
+    st.last_reset_point_ms = 0;
     st.map_entered_ms = now_ms;
     if matches!(st.map_id, 21..=23) && st.hp > 0 {
         st.is_die = false;
     }
     st.phase = ScreenPhase::InWorld;
     replies.push(tx::finish_load_map());
+    // Skip spaceship landing fall animation (`cy <= 10`): snap cleanly onto floor immediately.
+    if !is_air_map(st.map_id) && st.cy <= 10 {
+        if let Some(grid) = st.map_grid.as_ref() {
+            let land_y = grid.find_floor_y(&st.tile_types, st.cx, st.cy);
+            if land_y > st.cy {
+                st.cy = land_y;
+                st.cy_send = land_y;
+                replies.push(tx::char_move(false, st.cx, Some(land_y)));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -303,6 +323,202 @@ pub fn parse_other_char(cid: i32, clan_id: i32, rd: &mut Reader<'_>) -> io::Resu
         y,
         is_die: hp <= 0,
     })
+}
+
+fn revive_mob_if_marked_dead(st: &mut SessionState, idx: usize) {
+    if let Some(m) = st.mobs.get_mut(idx) {
+        if m.is_die || m.status == 0 || m.hp <= 0 {
+            m.is_die = false;
+            m.status = 5;
+            if m.hp <= 0 {
+                m.hp = m.max_hp.max(1);
+            }
+        }
+    }
+}
+
+/// Server-authoritative mob packet decoder (`-9`, `45`, `-12`, `74`, `-13`, `-11`, `-10`, `-75`)
+/// mirrored 1-to-1 from `auto-up-sm-pro/proto/rx_map.rs` so `AutoPacer` receives exact real ACKs.
+pub fn handle_mob_packet(
+    cmd: i8,
+    rd: &mut Reader<'_>,
+    st: &mut SessionState,
+    now_ms: i64,
+) -> io::Result<()> {
+    match cmd {
+        -9 | 45 => {
+            let idx = rd.read_u8()? as usize;
+            let hp = rd.read_i64()?;
+            let dmg = if cmd == -9 && rd.remaining() >= 8 { rd.read_i64().unwrap_or(1) } else { 0 };
+            let (mob_id, prev_hp) = if let Some(m) = st.mobs.get_mut(idx) {
+                let php = m.hp;
+                m.hp = hp;
+                if cmd == -9 && dmg == 0 {
+                    m.x = m.x_first;
+                    m.y = m.y_first;
+                }
+                if cmd == -9 && hp <= 0 {
+                    m.is_die = true;
+                    m.status = 0;
+                } else if hp > 0 && (m.is_die || m.status == 0) {
+                    m.is_die = false;
+                    m.status = 5;
+                }
+                (Some(m.mob_id), php)
+            } else {
+                (None, 0)
+            };
+            // Periodic mob HP regen tick (`dmg == 1`) is NOT a player hit ACK.
+            if cmd == -9 && dmg == 1 {
+                return Ok(());
+            }
+            if let Some(mid) = mob_id {
+                if cmd == -9 && dmg == 0 && hp == 1 && prev_hp == 1
+                    && st.last_1hp_mob_id == Some(mid)
+                    && now_ms - st.last_1hp_at_ms <= 600
+                {
+                    return Ok(());
+                }
+                if cmd == -9 && dmg > 1 && hp == 1 {
+                    st.last_1hp_mob_id = Some(mid);
+                    st.last_1hp_at_ms = now_ms;
+                }
+                let ours = st.last_attack_sent_ms > 0
+                    && now_ms - st.last_attack_sent_ms <= 800
+                    && (st.last_attack_mob_ids.contains(&mid)
+                        || (st.last_attack_mob_ids.is_empty() && st.count_other_players() == 0));
+                if ours {
+                    st.last_hit_confirm_ms = now_ms;
+                }
+            }
+        }
+        -12 => {
+            let idx = rd.read_u8()? as usize;
+            let (mx, my, mob_id, was_alive) = if let Some(m) = st.mobs.get_mut(idx) {
+                let alive = !m.is_die && m.status != 0;
+                m.hp = 0;
+                m.is_die = true;
+                m.status = 0;
+                (m.x, m.y, m.mob_id, alive)
+            } else {
+                (0, 0, idx as u8, false)
+            };
+            if was_alive {
+                let ours = st.last_attack_sent_ms > 0
+                    && now_ms - st.last_attack_sent_ms <= 800
+                    && (st.last_attack_mob_ids.contains(&mob_id)
+                        || (st.last_attack_mob_ids.is_empty()
+                            && (st.count_other_players() == 0
+                                || ((mx - st.cx).abs() <= 240 && (my - st.cy).abs() <= 180))));
+                if ours {
+                    st.last_hit_confirm_ms = now_ms;
+                    st.mobs_killed = st.mobs_killed.saturating_add(1);
+                }
+            }
+            if rd.remaining() >= 9 {
+                let _dmg = rd.read_i64()?;
+                let _crit = rd.read_bool()?;
+                if let Ok(cnt) = rd.read_i8() {
+                    for _ in 0..cnt.max(0) {
+                        if rd.remaining() < 12 {
+                            break;
+                        }
+                        let imid = rd.read_i16()?;
+                        let tid = rd.read_i16()?;
+                        let ix = rd.read_i16()?;
+                        let iy = rd.read_i16()?;
+                        let pid = rd.read_i32()?;
+                        if !st.items.iter().any(|i| i.item_map_id == imid) {
+                            st.items.push(ItemMapState {
+                                item_map_id: imid,
+                                template_id: tid,
+                                x: if ix != 0 { ix } else { mx },
+                                y: if iy != 0 { iy } else { my },
+                                player_id: pid,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        74 => {
+            let idx = rd.read_u8()? as usize;
+            let (mx, my, mob_id, active) = if let Some(m) = st.mobs.get_mut(idx) {
+                if m.status != 0 {
+                    m.hp = 0;
+                    m.is_die = true;
+                    m.status = 0;
+                    (m.x, m.y, m.mob_id, true)
+                } else {
+                    (m.x, m.y, m.mob_id, false)
+                }
+            } else {
+                (0, 0, idx as u8, false)
+            };
+            if active {
+                let ours = st.last_attack_sent_ms > 0
+                    && now_ms - st.last_attack_sent_ms <= 800
+                    && (st.last_attack_mob_ids.contains(&mob_id)
+                        || (st.last_attack_mob_ids.is_empty() && st.count_other_players() == 0));
+                if ours {
+                    st.last_hit_confirm_ms = now_ms;
+                    st.mobs_killed = st.mobs_killed.saturating_add(1);
+                }
+                if rd.remaining() >= 8 {
+                    let imid = rd.read_i16()?;
+                    let tid = rd.read_i16()?;
+                    let ix = rd.read_i16()?;
+                    let iy = rd.read_i16()?;
+                    if !st.items.iter().any(|i| i.item_map_id == imid) {
+                        st.items.push(ItemMapState {
+                            item_map_id: imid,
+                            template_id: tid,
+                            x: if ix != 0 { ix } else { mx },
+                            y: if iy != 0 { iy } else { my },
+                            player_id: 0,
+                        });
+                    }
+                }
+            }
+        }
+        -75 => {
+            let idx = rd.read_u8()? as usize;
+            let lvl_boss = rd.read_i8()?;
+            if let Some(m) = st.mobs.get_mut(idx) {
+                m.level_boss = lvl_boss;
+            }
+        }
+        -13 => {
+            let idx = rd.read_u8()? as usize;
+            let _sys = rd.read_i8()?;
+            let lvl_boss = rd.read_i8()?;
+            let hp = rd.read_i64()?;
+            if let Some(m) = st.mobs.get_mut(idx) {
+                m.level_boss = lvl_boss;
+                m.x = m.x_first;
+                m.y = m.y_first;
+                m.hp = hp;
+                m.max_hp = hp;
+                m.status = 5;
+                m.is_die = false;
+            }
+        }
+        -11 => {
+            let idx = rd.read_u8()? as usize;
+            let dmg_hp = rd.read_i64()?;
+            let dmg_mp = rd.read_i64().unwrap_or(0);
+            // Server-authoritative death: cmd=-11 never kills without cmd=-17 (prevents Bùa Bất Tử false death).
+            st.hp = (st.hp - dmg_hp).max(1);
+            st.mp = (st.mp - dmg_mp).max(0);
+            revive_mob_if_marked_dead(st, idx);
+        }
+        -10 => {
+            let idx = rd.read_u8()? as usize;
+            revive_mob_if_marked_dead(st, idx);
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 #[cfg(test)]

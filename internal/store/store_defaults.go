@@ -21,6 +21,7 @@ func DefaultOfficialServers() []model.ServerConfig {
 		{ID: "sv14", Name: "Vũ trụ 14", Host: "dragon14.teamobi.com", Port: 14445},
 		{ID: "super1", Name: "Super 1", Host: "super1.teamobi.com", Port: 14445},
 		{ID: "super2", Name: "Super 2", Host: "super2.teamobi.com", Port: 14445},
+		{ID: "super3", Name: "Super 3", Host: "dragonsuper3.teamobi.com", Port: 17001},
 	}
 }
 
@@ -273,7 +274,7 @@ func DefaultAppSettings() model.AppSettings {
 	return model.AppSettings{
 		SocketPort:         20268,
 		UIPort:             20269,
-		GameExePath:        `game\NroClient250.exe`,
+		GameExePath:        `game\nro-client.exe`,
 		MaxTabs:            5,
 		WindowWidth:        380,
 		WindowHeight:       240,

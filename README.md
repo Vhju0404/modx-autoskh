@@ -1,14 +1,13 @@
-# MOD X · H TEAM — Auto Up Set Kích Hoạt (SKH) v2.5.0
+# MOD X · H TEAM — Auto Up Set Kích Hoạt (SKH) v2.6.1 (Pure Rust + Win 2012 R2)
 
-Công cụ quản lý đa tài khoản & tự động farm 14 bộ Set Kích Hoạt (SKH) + đồ Sao cho Ngọc Rồng Online, viết lại 100% Clean-Room trên kiến trúc lai **Go QLTK + Rust Tokio IOCP Multi-Session + .NET 10 Win32** (0 Unity, 0 thư viện bên thứ ba).
+Công cụ quản lý đa tài khoản & tự động farm 14 bộ Set Kích Hoạt (SKH) + đồ Sao cho Ngọc Rồng Online, xây dựng 100% Clean-Room trên kiến trúc **Go 1.20.14 QLTK + Rust 1.77.2 Tokio IOCP (`nro-swarm.exe`) + Client Thuần Rust 30 FPS (`nro-client.exe`)** — 0 Unity, 0 `.NET`, tương thích nguyên bản **Windows Server 2012 R2 → Windows 11**.
 
-## Điểm Nổi Bật v2.5.0
-- **Nhân Rust IOCP Multi-Session (`game\nro-swarm.exe`):** 1 tiến trình duy nhất gánh hàng trăm acc ẩn tab (~52 KB RAM/acc, 0 cửa sổ, 0% GPU).
-- **Client `.NET 10` Win32 Sạch (`game\NroClient250.exe`):** Tự truyền cấu hình qua STDIN (`--stdin-launch`, 0 lộ mật khẩu dòng lệnh), chọn ngay **[1] 👁 Chạy hiện tab** hoặc **[2] 👻 Chạy ẩn tab** khi bấm Chạy / Bật Auto Xoay Vòng và chuyển đổi nóng 1-click.
+## Điểm Nổi Bật v2.6.1
+- **Hết Triệt Để Kẹt Map 25 / Tàu Vũ Trụ / Xmap:** Vá giải mã gói địa hình `cmd=-82` bị cụt đuôi trên cụm SV thật, tích hợp chờ tàu vũ trụ 0 ngọc (`cmd=-105`), bay tắt Capsule (`cmd=-91`), lớp chống tụt lòng đất (`ground_guard`) và cơ chế tự reset Xmap 2 tầng phủ đủ mọi chuyến đi (Farm · Cất rương · Bán rác · Mua đồ).
+- **Nhịp Đánh AIMD `AutoPacer` + Quái Bay & Cụm Quái Chuẩn:** Hạ chu kỳ tick (`40ms` ẩn / `25ms` hiện), tự siết nhịp theo phản hồi server thật (`-9/-12/45/-3`), giữ chặt mục tiêu chống sót quái 1 máu, đánh đa mục tiêu (`max_fight`), blink TĐLT thẳng tới quái bay + giữ độ cao `AirHoverKeep` (`±4px/2.5s`) và blacklist nhanh sau 3 phát hụt.
+- **Nhặt Đồ 2-Tick SSOT + Vá Shop Bùa / Bán Rác / Đồ Họa Client:** Tách bước di chuyển và nhặt (`<= 36px`, chỉ hút xa khi có Bùa Thu Hút), tôn trọng `drop_item_ids`, mua bùa đúng gói `1h/8h/1m`, tiếp cận Santa/BHM theo bước an toàn chống `RESET_POINT`, bán rác chọn đúng NPC cửa hàng (`16/7/8/9`), vá đảo tham số hiển thị quái/nhân vật (`set_eco_mode`) và đóng băng quái (`freeze_mobs`).
+- **Client Thuần Rust 30 FPS (`game\nro-client.exe`) & Ẩn Tab IOCP (`game\nro-swarm.exe`):** Thuần Win32 GDI DIB + `msvcrt.dll` (`Sub <= 6.1`, 0 `.NET` / 0 Unity), phím tắt `F2..F7` & lệnh chat `/k`, `/go`, `/store`, `/sell`, `/td`; chạy ẩn chỉ ~1 MB RAM/acc (0% GPU).
 - **Lọc Đủ 14 Bộ SKH & Đồ Sao 3 Lớp:** Bảo vệ tuyệt đối không bán nhầm đồ SKH (Option ID 127..135, 233, 237, 241, 245, 254), đồ >= N sao (Option 102/107), đồ có HSD hoặc ID >= 555.
-- **Đầy Đủ 4 Chế Độ Farm:** TDLT chuẩn (`sp_tdlt`), Sư phụ đánh thường (`sp_normal`), Up Đệ bảo vệ (`up_pet`), Vé Map Riêng `[1825]` (`private_ticket`).
-- **Tự Mua Tài Nguyên Có `GemGate`:** Tự học giá shop Santa / Bà Hạt Mít & loại ví (Ngọc Xanh / Hồng / Tổng), tự mua TDLT, Cỏ 4 lá `[1635]`, Vé riêng `[1825]`, đổi Thỏi vàng `[457]`, nhận Danh hiệu Tay nhanh hơn não `[1653→1673]` và Bùa Hạt Mít.
-- **Tích Hợp Auto Captcha & Bảo Mật Cục Bộ:** Mã hóa mật khẩu AES-256-GCM cục bộ, hỗ trợ giải Captcha NRO qua `antibug.online`, kiểm tra Proxy HTTP/SOCKS5 sống/chết.
 
 ## Build Từ Mã Nguồn
 ```bat

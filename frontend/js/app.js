@@ -311,11 +311,11 @@ window.MX.chooseRunModeModal = function (title, subtitle, onPick) {
   const html = `
     <div style="font-size:13px;color:var(--text-dim);margin-bottom:14px;">${esc(subtitle || 'Chọn chế độ mở tab game cho đợt chạy này:')}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-      <button type="button" id="pick-mode-visible" class="btn btn-secondary" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;text-align:left;height:auto;border:1px solid rgba(56,189,248,0.45);">
+      <button type="button" id="pick-mode-visible" class="btn btn-secondary" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;text-align:left;height:auto;white-space:normal;line-height:1.45;border:1px solid rgba(56,189,248,0.45);">
         <span style="font-size:15px;font-weight:800;color:#7dd3fc;">1. 👁 Chạy hiện tab</span>
-        <span style="font-size:12px;color:var(--text-dim);font-weight:400;">Mở cửa sổ game .NET 10 sạch (0 Unity) trực quan để theo dõi & cầm tay.</span>
+        <span style="font-size:12px;color:var(--text-dim);font-weight:400;">Mở cửa sổ game thuần Rust 30 FPS (0 .NET, 0 Unity, chạy mượt Win 2012 R2–11) để theo dõi &amp; cầm tay.</span>
       </button>
-      <button type="button" id="pick-mode-headless" class="btn btn-primary" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;text-align:left;height:auto;">
+      <button type="button" id="pick-mode-headless" class="btn btn-primary" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;text-align:left;height:auto;white-space:normal;line-height:1.45;">
         <span style="font-size:15px;font-weight:800;">2. 👻 Chạy ẩn tab</span>
         <span style="font-size:12px;opacity:0.9;font-weight:400;">Nhân Rust IOCP Multi-Session (~52 KB/acc, 0 cửa sổ, 0% GPU — cày dàn 100–500 acc).</span>
       </button>
@@ -353,7 +353,7 @@ window.MX.chooseRunModeModal = function (title, subtitle, onPick) {
             window.MX.toast(
               mode === 'headless'
                 ? '👻 Đã bật Auto Xoay Vòng — Chạy ẩn tab (Rust IOCP Multi-Session)!'
-                : '👁 Đã bật Auto Xoay Vòng — Chạy hiện tab (.NET 10)!',
+                : '👁 Đã bật Auto Xoay Vòng — Chạy hiện tab (Rust 30 FPS · Win2012+)!',
               'ok'
             );
           } catch (err) {

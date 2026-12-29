@@ -1,13 +1,22 @@
-﻿MOD X · H TEAM — HUONG DAN SU DUNG AUTO UP SKH v2.5.0 (Go + Rust IOCP + .NET 10)
-=================================================================================
+﻿MOD X · H TEAM — HƯỚNG DẪN SỬ DỤNG AUTO UP SKH v2.6.1 (Thuần Rust + Win Server 2012 R2)
+======================================================================================
 
-1. Giai nen toan bo file ZIP ra thu muc rieng (vd C:\ModX_AutoSKH\), KHONG mo truc tiep trong WinRAR.
-2. Chay ModX_HTeam_AutoSKH.exe -> bang dieu khien tu mo tai http://127.0.0.1:20269.
-3. Them tai khoan, chon Profile Farm, gan Proxy (khuyen nghi 100-150 acc/server) va API Key Captcha (antibug.online).
-4. Bam [Bat Auto Xoay Vong] hoac [Chay] roi chon:
-   - [1] Chay hien tab (.NET 10 Win32, 0 Unity)
-   - [2] Chay an tab (Rust IOCP Multi-Session, ~52 KB/acc, 0 cua so, 0% GPU)
-5. Dang treo an tab van co the bam nut [Mat] tren dong acc bat ky de mo cua so cam tay ngay lap tuc.
+1. Giải nén toàn bộ tệp ZIP ra một thư mục riêng (ví dụ: C:\ModX_AutoSKH\), KHÔNG chạy trực tiếp bên trong WinRAR.
+2. Mở ModX_HTeam_AutoSKH.exe — bảng điều khiển QLTK tự mở tại địa chỉ http://127.0.0.1:20269.
+   - Hỗ trợ trực tiếp từ Windows Server 2012 R2, Windows 7/8/10 đến Windows 11 (đã nhúng sẵn chứng chỉ Root CA cho HTTPS).
+   - Trên VPS Windows Server 2012 R2, vui lòng mở giao diện bằng Chrome, Firefox, Cốc Cốc hoặc Edge (không dùng IE 11).
+3. Thêm tài khoản, chọn Profile Farm (TDLT / Đánh thường / Up Đệ / Vé Map Riêng), gắn Proxy và API Key Captcha (antibug.online).
+4. Bấm [Bật Auto Xoay Vòng] hoặc [Chạy] rồi chọn:
+   - [1] Chạy hiện tab (Client thuần Rust 30 FPS, 0 .NET, 0 Unity — nhẹ và mượt).
+         Phím tắt nhanh: F2 ẩn/hiện HUD · F3 tạm dừng/chơi tay · F4 màn đen/Eco · F5 bảng khu · F6 cất rương · F7 bán rác.
+         Lệnh chat nhanh: /k5 đổi khu · /go1 Xmap · /store cất rương · /sell bán rác · /td xem tọa độ.
+   - [2] Chạy ẩn tab (Rust IOCP Multi-Session, ~1 MB/acc, 0 cửa sổ, 0% GPU — tối ưu cày dàn 100–500 acc).
+5. Khi đang treo ẩn tab, có thể bấm biểu tượng [Mắt] trên dòng tài khoản bất kỳ để mở cửa sổ cầm tay ngay lập tức.
 
-Cong tai chinh thuc: https://antibug.online
-Zalo Admin ho tro & tu van Proxy: 0961.916.167 (https://zalo.me/84961916167)
+Điểm mới nổi bật v2.6.1:
+- Vá triệt để kẹt Map 25 / tàu vũ trụ / Xmap (giải mã đủ tile địa hình, chờ tàu 0 ngọc, bay tắt Capsule, chống tụt đất, tự reset Xmap 2 tầng).
+- Nâng cấp nhịp đánh AIMD AutoPacer (nhịp mượt 25–40ms), đánh đa mục tiêu, blink TĐLT quái bay + giữ độ cao AirHoverKeep, chống bỏ sót quái 1 máu và nhặt đồ 2-tick chuẩn.
+- Vá chọn gói bùa 1h/8h/1m, tiếp cận Santa an toàn, bán rác đúng NPC cửa hàng, sửa hiển thị quái/nhân vật và bật đóng băng quái (freeze_mobs).
+
+Cổng tải chính thức: https://antibug.online
+Zalo Admin hỗ trợ & tư vấn Proxy: 0961.916.167 (https://zalo.me/84961916167)

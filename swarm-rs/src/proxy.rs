@@ -175,7 +175,10 @@ impl ProxyConfig {
             return self.clone();
         }
         let mut out = self.clone();
-        if let Some(idx) = out.username.find("-session-") {
+        // Thay {session} truoc nhanh tim -session- de tranh lam hong mau user-session-{session}.
+        if out.username.contains("{session}") {
+            out.username = out.username.replace("{session}", sid);
+        } else if let Some(idx) = out.username.find("-session-") {
             let start = idx + "-session-".len();
             let end = out.username[start..]
                 .find(|c: char| !c.is_ascii_alphanumeric())
@@ -189,10 +192,35 @@ impl ProxyConfig {
                 .map(|o| start + o)
                 .unwrap_or(out.username.len());
             out.username.replace_range(start..end, sid);
-        } else if out.username.contains("{session}") {
-            out.username = out.username.replace("{session}", sid);
         }
         out
+    }
+
+    /// Khi cluster tinh/thanh pho cuc bo (`-city-...` / `-state-...`) can peer tra 502 Bad Gateway,
+    /// boc bo loc tinh/thanh ve `-country-VN` ngay trong RAM (100% fail-closed, khong doi file goc).
+    pub fn strip_sticky_city_filter(&self) -> Option<Self> {
+        if self.kind == ProxyKind::Direct || self.username.is_empty() {
+            return None;
+        }
+        let mut u = self.username.clone();
+        let mut changed = false;
+        for tag in ["-city-", "-state-", "_city_", "_state_"] {
+            while let Some(idx) = u.find(tag) {
+                let start = idx + tag.len();
+                let end = u[start..]
+                    .find(|c: char| c == '-' || c == '_')
+                    .map(|o| start + o)
+                    .unwrap_or(u.len());
+                u.replace_range(idx..end, "");
+                changed = true;
+            }
+        }
+        if !changed {
+            return None;
+        }
+        let mut out = self.clone();
+        out.username = u;
+        Some(out)
     }
 
     pub fn masked_label(&self) -> String {
@@ -394,13 +422,20 @@ mod tests {
 
     #[test]
     fn sticky_rotation_replaces_only_session_token() {
-        let p = ProxyConfig::parse("socks5://user1-country-VN-time-60-session-xk1fadbn:pw123@proxy.example.com:9696").unwrap();
+        let p = ProxyConfig::parse("socks5://user1-country-VN-city-haiphong-time-60-session-xk1fadbn:pw123@proxy.example.com:9696").unwrap();
         assert_eq!(p.kind, ProxyKind::Socks5);
         assert!(p.is_sticky_template());
         let r = p.with_session_id("abcd9876");
-        assert_eq!(r.username, "user1-country-VN-time-60-session-abcd9876");
+        assert_eq!(r.username, "user1-country-VN-city-haiphong-time-60-session-abcd9876");
         assert_eq!(r.password, "pw123");
         assert_eq!(r.masked_label(), "proxy.example.com:9696 [s:abcd]");
+
+        let wide = r.strip_sticky_city_filter().expect("must strip -city-haiphong");
+        assert_eq!(wide.username, "user1-country-VN-time-60-session-abcd9876");
+        assert!(wide.strip_sticky_city_filter().is_none());
+
+        let tpl = ProxyConfig::parse("http://u-session-{session}:pw@1.2.3.4:8080").unwrap();
+        assert_eq!(tpl.with_session_id("z9x8").username, "u-session-z9x8");
     }
 
     #[tokio::test]

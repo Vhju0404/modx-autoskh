@@ -73,10 +73,10 @@ window.MX.SettingsTab = (function () {
           </div>
           <div class="field"><label>Cổng Socket nội bộ (127.0.0.1)</label><input type="number" id="s-port" value="${cfg.socket_port || 20268}" min="1024" max="65535" /></div>
           <div class="field"><label>Cổng Web UI nội bộ (127.0.0.1)</label><input type="number" id="s-uiport" value="${cfg.ui_port || 20269}" min="1024" max="65535" /></div>
-          <div class="field" style="grid-column:span 2;"><label>Đường dẫn file Game (.exe)</label><input type="${privOn ? 'password' : 'text'}" id="s-exe" value="${esc(cfg.game_exe_path || 'game\\NroClient250.exe')}" /></div>
+          <div class="field" style="grid-column:span 2;"><label>Đường dẫn file Game (.exe)</label><input type="${privOn ? 'password' : 'text'}" id="s-exe" value="${esc(cfg.game_exe_path || 'game\\nro-client.exe')}" /></div>
         </div>
         <div class="small-sub" style="margin-top:8px;">
-          🛡️ <b>Chống tắt oan 3 chốt khi gặp Boss / map đông:</b> Vượt ngưỡng sẽ xả nhẹ RAM trước (Unity GC + EmptyWorkingSet) → chỉ restart mềm nếu giữ vượt ngưỡng <b>liên tục ≥ 3 phút</b> và đang yên ổn ở trạng thái <b>FARM</b> (không cắt ngang lúc cất đồ / bán rác / mua buff).
+          🛡️ <b>Chống tắt oan 3 chốt khi gặp Boss / map đông:</b> Vượt ngưỡng sẽ xả nhẹ RAM trước (EmptyWorkingSet) → chỉ restart mềm nếu giữ vượt ngưỡng <b>liên tục ≥ 3 phút</b> và đang yên ổn ở trạng thái <b>FARM</b> (không cắt ngang lúc cất đồ / bán rác / mua buff).
         </div>
         <div class="check-grid" style="margin-top:10px;">
           <label class="check-row"><input type="checkbox" id="s-grid" ${cfg.auto_arrange_grid ? 'checked' : ''} /> Tự động xếp lưới cửa sổ sau khi mở tab</label>
@@ -161,7 +161,7 @@ window.MX.SettingsTab = (function () {
         <div class="card-title">
           <span>🌍 Danh Sách Server NRO Chính (Lưu Local — Không Phụ Thuộc Web Ngoài)</span>
           <div style="display:flex;gap:6px;">
-            <button class="btn btn-secondary btn-xs" id="btn-sv-reset">↺ Nạp 16 SV Chính Mặc Định</button>
+            <button class="btn btn-secondary btn-xs" id="btn-sv-reset">↺ Nạp 17 SV Chính Mặc Định</button>
             <button class="btn btn-secondary btn-xs" id="btn-sv-add">＋ Thêm Server</button>
             <button class="btn btn-primary btn-xs" id="btn-sv-save">💾 Lưu Danh Sách SV</button>
           </div>
@@ -211,10 +211,14 @@ window.MX.SettingsTab = (function () {
 
     async function saveSettingsInternal(silent) {
       const schedOn = document.getElementById('s-sched-on').checked;
-      const schedWindows = Array.from(document.querySelectorAll('#sched-list .sched-row')).map((row) => ({
-        start: (row.querySelector('.sched-start')?.value || '').trim(),
-        end: (row.querySelector('.sched-end')?.value || '').trim(),
-      })).filter((w) => w.start && w.end);
+      const schedWindows = Array.from(document.querySelectorAll('#sched-list .sched-row')).map((row) => {
+        const sEl = row.querySelector('.sched-start');
+        const eEl = row.querySelector('.sched-end');
+        return {
+          start: (sEl ? sEl.value : '').trim(),
+          end: (eEl ? eEl.value : '').trim(),
+        };
+      }).filter((w) => w.start && w.end);
 
       if (schedOn && schedWindows.length === 0) {
         window.MX.toast('Vui lòng thêm ít nhất 1 ca chạy hợp lệ khi bật Lịch khung giờ!', 'err');
@@ -261,7 +265,7 @@ window.MX.SettingsTab = (function () {
         max_tab_ram_mb: Number.isNaN(maxRamRaw) ? 380 : Math.max(0, maxRamRaw),
         socket_port: newSockPort,
         ui_port: newUiPort,
-        game_exe_path: document.getElementById('s-exe').value.trim() || 'game\\NroClient250.exe',
+        game_exe_path: document.getElementById('s-exe').value.trim() || 'game\\nro-client.exe',
         schedule_enabled: schedOn,
         schedule_windows: schedWindows,
         maintenance_enabled: maintOn,

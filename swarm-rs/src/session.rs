@@ -20,6 +20,18 @@ use crate::text::{
 use crate::world::graph::MapGraph;
 use crate::world::shared::SharedWorld;
 
+async fn sleep_interruptible(dur: Duration, stop_rx: &mut Option<oneshot::Receiver<()>>) -> bool {
+    if let Some(rx_s) = stop_rx.as_mut() {
+        tokio::select! {
+            _ = sleep(dur) => true,
+            _ = rx_s => false,
+        }
+    } else {
+        sleep(dur).await;
+        true
+    }
+}
+
 /// Bench / probe helper: connect -> login -> optional KYC -> optional CreateChar -> hold in world.
 pub async fn run_to_world(cfg: &SessionConfig, world: Arc<SharedWorld>, verbose: bool) -> SessionOutcome {
     let graph = Arc::new(MapGraph::nro_default());
@@ -95,7 +107,12 @@ async fn run_session_inner(
         let active_proxy = if sticky_sid.is_empty() {
             cfg.base_proxy.clone()
         } else {
-            cfg.base_proxy.with_session_id(&sticky_sid)
+            let rotated = cfg.base_proxy.with_session_id(&sticky_sid);
+            if conn_err_streak >= 2 {
+                rotated.strip_sticky_city_filter().unwrap_or(rotated)
+            } else {
+                rotated
+            }
         };
         let proxy_label = active_proxy.masked_label();
         fsm.set_state("LOGIN", &format!("Kết nối {}:{}...", cfg.server.host, cfg.server.port));
@@ -128,7 +145,9 @@ async fn run_session_inner(
                         b.send_event("login_heartbeat", &short);
                     }
                 }
-                sleep(wait_dur).await;
+                if !sleep_interruptible(wait_dur, &mut stop_rx).await {
+                    return SessionOutcome::StoppedByControl;
+                }
                 continue;
             }
         };
@@ -177,14 +196,14 @@ async fn run_session_inner(
 
             if let Some(b) = bridge.as_mut() {
                 while let Ok(cmd) = b.in_rx.try_recv() {
-                    if apply_server_cmd(cmd, &mut fsm, &mut conn, now_ms()).await {
+                    if apply_server_cmd(cmd, &mut fsm, &mut st, &mut conn, now_ms()).await {
                         conn.shutdown().await;
                         return SessionOutcome::StoppedByControl;
                     }
                 }
             }
 
-            match conn.recv_timeout(Duration::from_millis(120)).await {
+            match conn.recv_timeout(Duration::from_millis(20)).await {
                 Ok(Some(pkt)) => {
                     last_rx_at = Instant::now();
                     let replies = rx::handle_packet(&pkt, &mut st, &world, now_ms());
@@ -249,8 +268,13 @@ async fn run_session_inner(
                     if st.phase == ScreenPhase::RegisterKyc && kyc_sent_at.is_some() {
                         continue;
                     }
-                    if f.contains("xincho") && f.contains("giay") {
+                    if (f.contains("xincho") || f.contains("dangnhaplai") || f.contains("thulai")) && f.contains("giay") {
                         let wait_s = crate::text::extract_first_number(&f).unwrap_or(15).clamp(5, 38) as u64;
+                        let short = format!("Chờ server {}s để đăng nhập lại...", wait_s);
+                        fsm.set_state("LOGIN", &short);
+                        if let Some(b) = bridge.as_ref() {
+                            b.send_event("login_heartbeat", &short);
+                        }
                         need_reconnect_delay = Some(Duration::from_secs(wait_s + 2));
                         break;
                     }
@@ -288,6 +312,12 @@ async fn run_session_inner(
                         }
                         CreateCharDialogAction::Ignore => {}
                     }
+                }
+                if st.login_retry_after_ms > 0 {
+                    let wait_ms = (st.login_retry_after_ms - now_ms()).clamp(2_000, 45_000) as u64;
+                    st.login_retry_after_ms = 0;
+                    need_reconnect_delay = Some(Duration::from_millis(wait_ms));
+                    break;
                 }
                 if need_reconnect_delay.is_some() {
                     break;
@@ -377,6 +407,14 @@ async fn run_session_inner(
                         }
                         continue;
                     }
+                    if let Some(ev_sub) = st.captcha_feedback_event.take() {
+                        if st.captcha_answered {
+                            st.captcha_answered = false;
+                            if let Some(b) = bridge.as_ref() {
+                                b.send_event("captcha_result", if ev_sub == 2 { "ok" } else { "wrong" });
+                            }
+                        }
+                    }
                     if let Some(cap) = st.captcha.as_ref() {
                         if !captcha_forwarded {
                             captcha_forwarded = true;
@@ -387,7 +425,7 @@ async fn run_session_inner(
                     } else {
                         captcha_forwarded = false;
                     }
-                    if last_tick_at.elapsed() >= Duration::from_millis(180) {
+                    if last_tick_at.elapsed() >= Duration::from_millis(40) {
                         last_tick_at = Instant::now();
                         let tms = now_ms();
                         let (pkts, evs) = fsm.tick(&mut st, &graph, &world, tms);
@@ -409,6 +447,9 @@ async fn run_session_inner(
                                         b.send_telemetry(&st, &mut fsm, &world, &proxy_label, tms);
                                         b.send_event("box_full", &m);
                                     }
+                                }
+                                BotEvent::TitleAcquired(m) => {
+                                    if let Some(b) = bridge.as_ref() { b.send_event("title_acquired", &m); }
                                 }
                                 BotEvent::MaintNotice(m) => {
                                     if let Some(b) = bridge.as_ref() { b.send_event("maint_notice", &m); }
@@ -445,9 +486,11 @@ async fn run_session_inner(
                     if verbose && last_log_at.elapsed() >= Duration::from_secs(4) {
                         last_log_at = Instant::now();
                         println!(
-                            "[{}] {} | map={} K{} ({},{}) | SM={} TN={} | NV#{}.{} | [{}] {}",
+                            "[{}] {} | map={} K{} ({},{}) | SM={} Ng={}+{} | hits={} kills={} pace=+{}ms/{:.0}% pick={} | [{}] {}",
                             cfg.cred.username, st.char_name, st.map_id, st.zone_id, st.cx, st.cy,
-                            st.power, st.potential, st.task.task_id, st.task.index, fsm.fsm_state, fsm.status_text
+                            st.power, st.luong, st.luong_khoa,
+                            st.total_hits, st.mobs_killed, fsm.pacer.extra_margin_ms, fsm.pacer.accuracy_pct(), st.pick_tx,
+                            fsm.fsm_state, fsm.status_text
                         );
                     }
                 }
@@ -459,7 +502,9 @@ async fn run_session_inner(
         if rotate_sticky_on_reconnect && cfg.base_proxy.is_sticky_template() {
             sticky_sid = random_session_id();
         }
-        sleep(need_reconnect_delay.unwrap_or(Duration::from_secs(5))).await;
+        if !sleep_interruptible(need_reconnect_delay.unwrap_or(Duration::from_secs(5)), &mut stop_rx).await {
+            return SessionOutcome::StoppedByControl;
+        }
     }
 
     SessionOutcome::Error("exhausted attempts".into())

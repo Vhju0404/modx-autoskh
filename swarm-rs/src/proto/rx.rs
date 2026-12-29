@@ -2,7 +2,10 @@ use std::io;
 use std::sync::Arc;
 
 use crate::proto::codec::{Packet, Reader};
-use crate::proto::rx_map::{handle_map_info, parse_load_point, parse_other_char, read_item_array, recount_potions};
+use crate::proto::rx_map::{
+    handle_map_info, handle_mob_packet, parse_load_point, parse_other_char, read_item_array,
+    recount_potions,
+};
 use crate::proto::rx_static::{parse_item_new, parse_tile_set};
 use crate::proto::rx_world::{handle_not_map, handle_sub_command, maybe_send_client_ok};
 use crate::proto::tx;
@@ -60,7 +63,14 @@ fn dispatch_inner(
                 maybe_send_client_ok(st, replies);
             }
         }
-        -82 => parse_tile_set(&mut rd, world)?,
+        -82 => {
+            parse_tile_set(&mut rd, world)?;
+            if st.tile_id > 0 {
+                if let Some(grid) = st.map_grid.as_ref() {
+                    st.tile_types = world.build_tile_types(st.tile_id, grid);
+                }
+            }
+        }
         0 => {
             let n = rd.read_u8()? as usize;
             st.choose_chars.clear();
@@ -242,6 +252,9 @@ fn dispatch_inner(
                 }
             }
         }
+        -116 => {
+            st.can_auto_play = rd.read_i8()? == 1;
+        }
         -106 => {
             let icon_id = rd.read_i16()?;
             let secs = rd.read_i16()? as i64;
@@ -249,6 +262,44 @@ fn dispatch_inner(
                 st.item_times.remove(&icon_id);
             } else {
                 st.item_times.insert(icon_id, now_ms + secs * 1000);
+            }
+        }
+        -105 => {
+            let max_time = rd.read_i16().unwrap_or(0);
+            let t_type = rd.read_i8().unwrap_or(0);
+            let wait_ms = if t_type == 0 {
+                // Free spaceship flight finishes automatically after ~maxTime+5s; fallback +15s avoids spending 1 gem.
+                (max_time.clamp(1, 90) as i64) * 1000 + 15_000
+            } else {
+                600
+            };
+            st.transport_pending = true;
+            st.transport_sent = false;
+            st.transport_ready_at_ms = now_ms + wait_ms;
+            st.transport_expire_at_ms = now_ms + wait_ms + 12_000;
+        }
+        -91 => {
+            let n = rd.read_u8()? as usize;
+            let mut entries = Vec::with_capacity(n);
+            for _ in 0..n {
+                let m = rd.read_utf()?;
+                let p = rd.read_utf()?;
+                entries.push((m, p));
+            }
+            st.capsule_maps = Some(entries);
+        }
+        -43 => {
+            let item_action = rd.read_i8()?;
+            let where_loc = rd.read_i8()?;
+            let index = rd.read_i8()?;
+            let _info = rd.read_utf().unwrap_or_default();
+            st.pending_drop_confirm = Some((item_action, where_loc, index));
+        }
+        122 => {
+            let secs = rd.read_i16().unwrap_or(0);
+            if secs > 0 {
+                st.login_retry_after_ms = now_ms + (secs as i64) * 1000 + 1200;
+                st.last_dialog = Some(format!("Xin chờ {}s", secs));
             }
         }
         -64 => {
@@ -313,12 +364,22 @@ fn dispatch_inner(
             st.cy = ry;
             st.cx_send = rx;
             st.cy_send = ry;
-            st.reset_point_count += 1;
+            st.record_reset_point(now_ms);
         }
         38 => {
             let npc_id = rd.read_i16()?;
             let text = rd.read_utf()?;
+            if !text.trim().is_empty() {
+                st.pending_info_queue.push(text.clone());
+            }
             st.popup_text = Some((npc_id, text));
+        }
+        -70 => {
+            let _avatar = rd.read_i16()?;
+            let chat = rd.read_utf()?;
+            if !chat.trim().is_empty() {
+                st.pending_info_queue.push(chat);
+            }
         }
         32 => {
             let npc_id = rd.read_i16()?;
@@ -327,6 +388,9 @@ fn dispatch_inner(
             let mut opts = Vec::with_capacity(n);
             for _ in 0..n {
                 opts.push(rd.read_utf()?);
+            }
+            if !chat.trim().is_empty() {
+                st.pending_info_queue.push(chat.clone());
             }
             st.menu = Some(MenuState {
                 npc_id,
@@ -343,6 +407,13 @@ fn dispatch_inner(
                     opts.push(s);
                 } else {
                     break;
+                }
+            }
+            if st.last_opened_npc_id >= 0 {
+                for row in world.npc_menus(st.last_opened_npc_id as i8) {
+                    if let Some(head) = row.first() {
+                        opts.push(head.clone());
+                    }
                 }
             }
             if !opts.is_empty() && st.last_opened_npc_id >= 0 {
@@ -373,8 +444,13 @@ fn dispatch_inner(
                 let png = rd.read_bytes(len)?.to_vec();
                 let challenge = rd.read_utf().unwrap_or_default();
                 st.captcha = Some(CaptchaState { png_bytes: png, challenge });
+                st.captcha_answered = false;
+                st.captcha_feedback_event = None;
+            } else if sub == 1 {
+                st.captcha_feedback_event = Some(1);
             } else if sub == 2 {
                 st.captcha = None;
+                st.captcha_feedback_event = Some(2);
             }
         }
         -111 => replies.push(tx::image_source_ack()),
@@ -443,71 +519,16 @@ fn dispatch_inner(
             if delta > 0 {
                 st.last_exp_ms = now_ms;
                 st.last_power_seen = st.power;
-            }
-        }
-        -9 => {
-            let idx = rd.read_u8()? as usize;
-            let hp = rd.read_i64()?;
-            if let Some(m) = st.mobs.get_mut(idx) {
-                m.hp = hp;
-                if hp <= 0 {
-                    m.is_die = true;
-                    m.status = 0;
+                if st.last_attack_mob_ids.is_empty()
+                    && st.last_attack_sent_ms > 0
+                    && now_ms - st.last_attack_sent_ms <= 800
+                {
+                    st.last_hit_confirm_ms = now_ms;
                 }
             }
         }
-        -12 => {
-            let idx = rd.read_u8()? as usize;
-            let (mx, my) = if let Some(m) = st.mobs.get_mut(idx) {
-                m.hp = 0;
-                m.is_die = true;
-                m.status = 0;
-                (m.x, m.y)
-            } else {
-                (0, 0)
-            };
-            if rd.remaining() >= 9 {
-                let _dmg = rd.read_i64()?;
-                let _crit = rd.read_bool()?;
-                if let Ok(cnt) = rd.read_u8() {
-                    for _ in 0..cnt {
-                        let imid = rd.read_i16()?;
-                        let tid = rd.read_i16()?;
-                        let ix = rd.read_i16()?;
-                        let iy = rd.read_i16()?;
-                        let pid = rd.read_i32()?;
-                        st.items.push(ItemMapState {
-                            item_map_id: imid,
-                            template_id: tid,
-                            x: if ix != 0 { ix } else { mx },
-                            y: if iy != 0 { iy } else { my },
-                            player_id: pid,
-                        });
-                    }
-                }
-            }
-        }
-        -13 => {
-            let idx = rd.read_u8()? as usize;
-            let _sys = rd.read_i8()?;
-            let lvl_boss = rd.read_i8()?;
-            let hp = rd.read_i64()?;
-            if let Some(m) = st.mobs.get_mut(idx) {
-                m.level_boss = lvl_boss;
-                m.x = m.x_first;
-                m.y = m.y_first;
-                m.hp = hp;
-                m.max_hp = hp;
-                m.status = 5;
-                m.is_die = false;
-            }
-        }
-        -11 => {
-            let _idx = rd.read_u8()?;
-            let dmg_hp = rd.read_i64()?;
-            let dmg_mp = rd.read_i64().unwrap_or(0);
-            st.hp = (st.hp - dmg_hp).max(0);
-            st.mp = (st.mp - dmg_mp).max(0);
+        -9 | 45 | -12 | 74 | -75 | -13 | -11 | -10 => {
+            handle_mob_packet(pkt.cmd, &mut rd, st, now_ms)?;
         }
         68 => {
             let imid = rd.read_i16()?;
@@ -528,9 +549,51 @@ fn dispatch_inner(
                 });
             }
         }
-        -20 | -21 => {
+        -20 => {
+            let imid = rd.read_i16()?;
+            let picked_tpl = st.items.iter().find(|i| i.item_map_id == imid).map(|i| i.template_id);
+            st.items.retain(|i| i.item_map_id != imid);
+            if let Some(tid) = picked_tpl {
+                let _text = rd.read_utf().ok();
+                let first = rd.read_i16().ok();
+                let tp = world.item_type(tid);
+                if tp == 9 {
+                    let amt = if let Some(v) = first {
+                        if v == 0 {
+                            rd.read_i16().unwrap_or(0) as i64
+                        } else {
+                            v as i64
+                        }
+                    } else {
+                        0
+                    };
+                    if amt > 0 {
+                        st.xu = st.xu.saturating_add(amt);
+                    }
+                } else if tp == 10 {
+                    if let Some(v) = first {
+                        if v > 0 {
+                            st.luong = st.luong.saturating_add(v as i32);
+                        }
+                    }
+                } else if tp == 34 {
+                    if let Some(v) = first {
+                        if v > 0 {
+                            st.luong_khoa = st.luong_khoa.saturating_add(v as i32);
+                        }
+                    }
+                }
+            }
+        }
+        -19 | -21 => {
             let imid = rd.read_i16()?;
             st.items.retain(|i| i.item_map_id != imid);
+        }
+        -68 => {
+            st.stamina = rd.read_i16()?;
+        }
+        -69 => {
+            st.max_stamina = rd.read_i16()?;
         }
         -5 => {
             let cid = rd.read_i32()?;

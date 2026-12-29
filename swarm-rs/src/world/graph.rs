@@ -1,3 +1,5 @@
+//! Full NRO v250 world map graph (aligned 1-to-1 with `auto-up-sm-pro` + `Auto Up Zin`).
+
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,12 +27,22 @@ pub struct RouteEdge {
     pub npc_id: i16,
     pub menu_hints: &'static [&'static str],
     pub fallback_idx: i8,
+    pub fallback_steps: &'static [i8],
     pub target_x: i16,
     pub target_y: i16,
     pub required_planet: i8, // -1 = any
+    pub min_task_id: i16,    // 0 = unlocked for all
 }
 
 impl RouteEdge {
+    pub fn fallback_for_step(&self, step: usize) -> i8 {
+        if !self.fallback_steps.is_empty() {
+            let idx = step.min(self.fallback_steps.len() - 1);
+            return self.fallback_steps[idx];
+        }
+        self.fallback_idx
+    }
+
     fn portal(from: u16, to: u16, cost: i32, side: PortalSide) -> Self {
         Self {
             from_map: from,
@@ -41,10 +53,24 @@ impl RouteEdge {
             npc_id: -1,
             menu_hints: &[],
             fallback_idx: -1,
+            fallback_steps: &[],
             target_x: -1,
             target_y: -1,
             required_planet: -1,
+            min_task_id: 0,
         }
+    }
+
+    fn portal_planet(from: u16, to: u16, cost: i32, side: PortalSide, planet: i8) -> Self {
+        let mut e = Self::portal(from, to, cost, side);
+        e.required_planet = planet;
+        e
+    }
+
+    fn portal_gated(from: u16, to: u16, cost: i32, side: PortalSide, min_task_id: i16) -> Self {
+        let mut e = Self::portal(from, to, cost, side);
+        e.min_task_id = min_task_id;
+        e
     }
 
     fn drop(from: u16, to: u16, tx: i16, ty: i16) -> Self {
@@ -57,9 +83,11 @@ impl RouteEdge {
             npc_id: -1,
             menu_hints: &[],
             fallback_idx: -1,
+            fallback_steps: &[],
             target_x: tx,
             target_y: ty,
             required_planet: -1,
+            min_task_id: 0,
         }
     }
 
@@ -80,11 +108,59 @@ impl RouteEdge {
             npc_id,
             menu_hints: hints,
             fallback_idx: fallback,
+            fallback_steps: &[],
             target_x: -1,
             target_y: -1,
             required_planet: planet,
+            min_task_id: 0,
         }
     }
+
+    fn npc_cost(
+        from: u16,
+        to: u16,
+        cost: i32,
+        npc_id: i16,
+        hints: &'static [&'static str],
+        fallback: i8,
+        planet: i8,
+    ) -> Self {
+        let mut e = Self::npc(from, to, npc_id, hints, fallback, planet);
+        e.cost = cost;
+        e
+    }
+
+    fn npc_steps(
+        from: u16,
+        to: u16,
+        cost: i32,
+        npc_id: i16,
+        hints: &'static [&'static str],
+        steps: &'static [i8],
+    ) -> Self {
+        let mut e = Self::npc_cost(from, to, cost, npc_id, hints, steps.first().copied().unwrap_or(-1), -1);
+        e.fallback_steps = steps;
+        e
+    }
+
+    fn npc_gated(
+        from: u16,
+        to: u16,
+        cost: i32,
+        npc_id: i16,
+        hints: &'static [&'static str],
+        fallback: i8,
+        planet: i8,
+        min_task_id: i16,
+    ) -> Self {
+        let mut e = Self::npc_cost(from, to, cost, npc_id, hints, fallback, planet);
+        e.min_task_id = min_task_id;
+        e
+    }
+}
+
+pub fn route_cost(route: &[RouteEdge]) -> i32 {
+    route.iter().map(|e| e.cost).sum()
 }
 
 pub struct MapGraph {
@@ -94,9 +170,11 @@ pub struct MapGraph {
 impl MapGraph {
     pub fn nro_default() -> Self {
         let mut g = Self { adj: HashMap::new() };
-        // Trái Đất
+        // 1. Trái Đất (nhà 21 khóa theo hành tinh; 39->21 1 chiều)
         g.add_chain(&[42, 0, 1, 2, 3, 4, 5, 6], 10);
-        g.add_chain(&[39, 21, 0], 8);
+        g.add_edge(RouteEdge::portal_planet(0, 21, 8, PortalSide::Left, 0));
+        g.add_edge(RouteEdge::portal(21, 0, 8, PortalSide::Right));
+        g.add_edge(RouteEdge::portal(39, 21, 8, PortalSide::Right));
         g.add_chain(&[3, 27, 28, 29, 30], 10);
         g.add_bidir(5, 29, 10);
         g.add_bidir(2, 24, 10);
@@ -106,48 +184,64 @@ impl MapGraph {
         g.add_edge(RouteEdge::portal(46, 45, 12, PortalSide::Center));
         g.add_edge(RouteEdge::drop(46, 47, 100, 576));
         g.add_edge(RouteEdge::drop(45, 46, 100, 576));
-        g.add_edge(RouteEdge::npc(45, 48, 19, &["denkaio", "gotokaio"], 3, -1));
-        g.add_edge(RouteEdge::npc(48, 45, 20, &["vethandien", "dichuyen", "palace"], 3, -1));
+        g.add_edge(RouteEdge::npc_cost(45, 48, 18, 19, &["denkaio", "gotokaio"], 3, -1));
+        g.add_edge(RouteEdge::npc_steps(48, 45, 18, 20, &["vethandien", "palace", "dichuyen", "move"], &[3, 0]));
+        g.add_edge(RouteEdge::npc_steps(48, 50, 18, 20, &["thanhdiakaio", "kaiorealm", "dichuyen", "move"], &[3, 1]));
+        g.add_edge(RouteEdge::npc_cost(50, 48, 18, 44, &["denkaio", "gotokaio"], 0, -1));
 
-        // Namếc
+        // 2. Namếc (nhà 22 khóa theo hành tinh; 40->22 1 chiều)
         g.add_chain(&[43, 7, 8, 9, 11, 12, 13, 10], 10);
-        g.add_chain(&[40, 22, 7], 8);
+        g.add_edge(RouteEdge::portal_planet(7, 22, 8, PortalSide::Left, 1));
+        g.add_edge(RouteEdge::portal(22, 7, 8, PortalSide::Right));
+        g.add_edge(RouteEdge::portal(40, 22, 8, PortalSide::Right));
         g.add_chain(&[11, 31, 32, 33, 34], 10);
         g.add_bidir(13, 33, 10);
         g.add_bidir(9, 25, 10);
 
-        // Xayda
+        // 3. Xayda (nhà 23 khóa theo hành tinh; 41->23 1 chiều)
         g.add_chain(&[52, 44, 14, 15, 16, 17, 18, 20, 19], 10);
-        g.add_chain(&[41, 23, 14], 8);
+        g.add_edge(RouteEdge::portal_planet(14, 23, 8, PortalSide::Left, 2));
+        g.add_edge(RouteEdge::portal(23, 14, 8, PortalSide::Right));
+        g.add_edge(RouteEdge::portal(41, 23, 8, PortalSide::Right));
         g.add_chain(&[17, 35, 36, 37, 38], 10);
         g.add_bidir(20, 37, 10);
         g.add_bidir(16, 26, 10);
 
-        // Liên hành tinh qua Trạm tàu vũ trụ (24/25/26) & Siêu thị (84)
-        g.add_edge(RouteEdge::npc(24, 25, 10, &["namek", "namec"], 0, -1));
-        g.add_edge(RouteEdge::npc(24, 26, 10, &["xayda"], 1, -1));
-        g.add_edge(RouteEdge::npc(24, 84, 10, &["sieuthi"], 2, -1));
-        g.add_edge(RouteEdge::npc(25, 24, 11, &["traidat"], 0, -1));
-        g.add_edge(RouteEdge::npc(25, 26, 11, &["xayda"], 1, -1));
-        g.add_edge(RouteEdge::npc(25, 84, 11, &["sieuthi"], 2, -1));
-        g.add_edge(RouteEdge::npc(26, 24, 12, &["traidat"], 0, -1));
-        g.add_edge(RouteEdge::npc(26, 25, 12, &["namek", "namec"], 1, -1));
-        g.add_edge(RouteEdge::npc(26, 84, 12, &["sieuthi"], 2, -1));
-        g.add_edge(RouteEdge::npc(84, 24, 10, &["traidat", "ve"], 0, 0));
-        g.add_edge(RouteEdge::npc(84, 25, 10, &["namek", "namec", "ve"], 0, 1));
-        g.add_edge(RouteEdge::npc(84, 26, 10, &["xayda", "ve"], 0, 2));
+        // 4. Liên hành tinh qua Trạm tàu vũ trụ (24/25/26, cost=35) & Siêu thị (84, 104)
+        g.add_edge(RouteEdge::npc_cost(24, 25, 35, 10, &["namek", "namec"], 0, -1));
+        g.add_edge(RouteEdge::npc_cost(24, 26, 35, 10, &["xayda"], 1, -1));
+        g.add_edge(RouteEdge::npc_cost(24, 84, 35, 10, &["sieuthi"], 2, -1));
+        g.add_edge(RouteEdge::npc_cost(25, 24, 35, 11, &["traidat", "earth"], 0, -1));
+        g.add_edge(RouteEdge::npc_cost(25, 26, 35, 11, &["xayda", "saiyan"], 1, -1));
+        g.add_edge(RouteEdge::npc_cost(25, 84, 35, 11, &["sieuthi"], 2, -1));
+        g.add_edge(RouteEdge::npc_cost(26, 24, 35, 12, &["traidat", "earth"], 0, -1));
+        g.add_edge(RouteEdge::npc_cost(26, 25, 35, 12, &["namek", "namec"], 1, -1));
+        g.add_edge(RouteEdge::npc_cost(26, 84, 35, 12, &["sieuthi"], 2, -1));
+        g.add_edge(RouteEdge::npc_cost(84, 24, 35, 10, &["traidat", "ve"], 0, 0));
+        g.add_edge(RouteEdge::npc_cost(84, 25, 35, 10, &["namek", "namec", "ve"], 0, 1));
+        g.add_edge(RouteEdge::npc_cost(84, 26, 35, 10, &["xayda", "ve"], 0, 2));
+        g.add_bidir(84, 104, 10);
 
-        // Nappa & Cold
-        g.add_edge(RouteEdge::npc(19, 68, 12, &["nappa"], 1, -1));
-        g.add_edge(RouteEdge::npc(68, 19, 12, &["vegeta", "xayda", "ve"], 0, -1));
+        // 5. Nappa & Cold & Tương Lai & Doanh Trại
+        g.add_edge(RouteEdge::npc_gated(19, 68, 35, 12, &["nappa"], 1, -1, 22));
+        g.add_edge(RouteEdge::npc_cost(68, 19, 35, 12, &["vegeta", "xayda", "ve"], 0, -1));
         g.add_chain(&[68, 69, 70, 71, 72, 64, 65, 63, 66, 67, 73, 74, 75, 76, 77, 81, 82, 83, 79, 80], 10);
-        g.add_edge(RouteEdge::npc(19, 109, 12, &["cold"], 0, -1));
+        g.add_edge(RouteEdge::npc_gated(19, 109, 35, 12, &["cold"], 0, -1, 31));
         g.add_chain(&[109, 108, 107, 110, 106], 10);
         g.add_bidir(109, 105, 10);
         g.add_bidir(109, 106, 10);
         g.add_bidir(106, 107, 10);
         g.add_bidir(108, 105, 10);
-        g.add_bidir(80, 105, 10);
+        g.add_edge(RouteEdge::portal_gated(80, 105, 40, PortalSide::Right, 31));
+        g.add_edge(RouteEdge::portal(105, 80, 200, PortalSide::Left));
+
+        g.add_edge(RouteEdge::npc_gated(27, 102, 120, 38, &["tuonglai"], 1, -1, 25));
+        g.add_edge(RouteEdge::npc_gated(28, 102, 120, 38, &["tuonglai"], 1, -1, 25));
+        g.add_edge(RouteEdge::npc_gated(29, 102, 120, 38, &["tuonglai"], 1, -1, 25));
+        g.add_edge(RouteEdge::npc(102, 27, 38, &["quakhu", "bamboo", "traidat"], 1, -1));
+        g.add_chain(&[102, 92, 93, 94, 96, 97, 98, 99, 100, 103], 10);
+        g.add_chain(&[53, 58, 59, 60, 61, 62, 55, 56, 54, 57], 10);
+        g.add_edge(RouteEdge::portal(53, 27, 10, PortalSide::Left));
         g
     }
 
@@ -166,11 +260,35 @@ impl MapGraph {
         }
     }
 
+    pub fn outgoing_count(&self, map_id: u16, planet: i8) -> usize {
+        self.adj
+            .get(&map_id)
+            .map(|edges| {
+                edges
+                    .iter()
+                    .filter(|e| e.required_planet < 0 || planet < 0 || e.required_planet == planet)
+                    .count()
+            })
+            .unwrap_or(0)
+    }
+
     pub fn find_path(
         &self,
         start: u16,
         goal: u16,
         planet: i8,
+        penalties: &HashMap<(u16, u16), i64>,
+        now_ms: i64,
+    ) -> Option<Vec<RouteEdge>> {
+        self.find_path_with_task(start, goal, planet, -1, penalties, now_ms)
+    }
+
+    pub fn find_path_with_task(
+        &self,
+        start: u16,
+        goal: u16,
+        planet: i8,
+        task_id: i16,
         penalties: &HashMap<(u16, u16), i64>,
         now_ms: i64,
     ) -> Option<Vec<RouteEdge>> {
@@ -203,6 +321,9 @@ impl MapGraph {
             if let Some(edges) = self.adj.get(&u) {
                 for e in edges {
                     if e.required_planet >= 0 && planet >= 0 && e.required_planet != planet {
+                        continue;
+                    }
+                    if e.min_task_id > 0 && task_id > 0 && task_id < e.min_task_id {
                         continue;
                     }
                     let mut step_cost = e.cost;

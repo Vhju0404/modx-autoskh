@@ -6,8 +6,8 @@ window.MX = window.MX || {};
 
   function openBulkAddModal() {
     const st = window.MX.state;
-    const defSv = st.servers[0]?.id || 'sv1';
-    const defProf = st.profiles[0]?.id || 'prof_tdlt';
+    const defSv = (st.servers && st.servers[0] && st.servers[0].id) || 'sv1';
+    const defProf = (st.profiles && st.profiles[0] && st.profiles[0].id) || 'prof_tdlt';
     const privOn = window.MX.privacy.isOn();
     const body = `
       <div class="field">
@@ -78,7 +78,10 @@ window.MX = window.MX || {};
         }
       }
     ]);
-    shared.bindCustomProxyBlock('m-add-prx', 'm-add-prx', () => document.getElementById('m-add-sv')?.value || '');
+    shared.bindCustomProxyBlock('m-add-prx', 'm-add-prx', () => {
+      const el = document.getElementById('m-add-sv');
+      return el ? el.value : '';
+    });
   }
 
   function openEditAccountModal(id) {
@@ -153,7 +156,10 @@ window.MX = window.MX || {};
         }
       }
     ]);
-    shared.bindCustomProxyBlock('e-prx', 'e-prx', () => document.getElementById('e-sv')?.value || '');
+    shared.bindCustomProxyBlock('e-prx', 'e-prx', () => {
+      const el = document.getElementById('e-sv');
+      return el ? el.value : '';
+    });
   }
 
   function openBulkAssignModal(ids) {
@@ -224,7 +230,10 @@ window.MX = window.MX || {};
         }
       }
     ]);
-    shared.bindCustomProxyBlock('ba-prx', 'ba-prx', () => document.getElementById('ba-sv')?.value || '', () => {
+    shared.bindCustomProxyBlock('ba-prx', 'ba-prx', () => {
+      const el = document.getElementById('ba-sv');
+      return el ? el.value : '';
+    }, () => {
       const chk = document.getElementById('ba-chk-prx');
       if (chk) chk.checked = true;
     });
@@ -357,7 +366,8 @@ window.MX = window.MX || {};
       shared.ui.xrayId = '';
       return;
     }
-    const prevScroll = document.getElementById('xray-log-scroll')?.scrollTop || 0;
+    const prevScrollEl = document.getElementById('xray-log-scroll');
+    const prevScroll = prevScrollEl ? prevScrollEl.scrollTop : 0;
     rootEl.innerHTML = buildXRayInnerHtml(row);
     const nextScrollEl = document.getElementById('xray-log-scroll');
     if (nextScrollEl) nextScrollEl.scrollTop = prevScroll;

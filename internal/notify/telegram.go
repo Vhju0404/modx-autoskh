@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hteam/modx-autoskh/internal/tlsroots"
 	"io"
 	"net/http"
 	"strings"
@@ -21,7 +22,7 @@ type TelegramClient struct {
 func NewTelegramClient() *TelegramClient {
 	return &TelegramClient{
 		lastSent: make(map[string]time.Time),
-		httpCli:  &http.Client{Timeout: 8 * time.Second},
+		httpCli:  tlsroots.NewHTTPClient(8 * time.Second),
 	}
 }
 
