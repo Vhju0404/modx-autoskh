@@ -53,6 +53,8 @@ namespace ModX.AutoSkh.Engine
                 { "accountId", acc.Id },
                 { "username", acc.Username },
                 { "password", acc.Password ?? "" },
+                { "serverId", sv.Id },
+                { "serverName", sv.Name },
                 { "customHost", sv.Host },
                 { "customPort", sv.Port },
                 { "proxy", proxyUri ?? "" },

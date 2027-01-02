@@ -69,7 +69,7 @@ namespace ModX.AutoSkh.Engine
                 OnCaptcha = OnCaptcha,
                 OnDisconnect = OnDisconnect
             };
-            _swarm = new SwarmDaemon(OnSwarmAccountExited);
+            _swarm = new SwarmDaemon(OnSwarmAccountExited, msg => AddLog("ERROR", "SWARM", msg));
         }
 
         public void Start()
@@ -203,6 +203,17 @@ namespace ModX.AutoSkh.Engine
                 _autoRunning = true;
                 _autoRunMode = string.Equals(mode, "visible", StringComparison.OrdinalIgnoreCase) ? "visible" : "headless";
                 _nextAutoLaunchMs = 0;
+                _restartTimes.Clear();
+                foreach (var rt in _runtimes.Values)
+                {
+                    if (!rt.Running && rt.FsmState == "ERROR" && rt.RestartCount > 0)
+                    {
+                        rt.RestartCount = 0;
+                        rt.FsmState = "IDLE";
+                        rt.LastError = "";
+                        rt.StatusText = "Sẵn sàng";
+                    }
+                }
             }
             AddLog("INFO", "SYSTEM", "Bật Tự động xoay vòng (" + (_autoRunMode == "headless" ? "Treo Ẩn Swarm" : "Hiện Cửa sổ") + ")");
         }
@@ -262,48 +273,98 @@ namespace ModX.AutoSkh.Engine
                 AddLog("WARN", acc.Username, proxyErr);
                 return;
             }
+
+            // Reserve DesiredRun & Launching BEFORE spawning child so an early IPC `hello`
+            // (during FindMainWindowByPid or Swarm startup) is NEVER rejected with `exit`!
+            bool useHeadless = headless && SwarmDaemon.IsAvailable(st.GameExePath);
+            long myGen;
+            long startNow = TimeUtil.NowUnixMs();
+            lock (_lock)
+            {
+                AccountRuntime cur;
+                if (_runtimes.TryGetValue(accountId, out cur) && cur.Running) return;
+                if (_maint.IsServerInMaintenance(acc.ServerId)) return;
+                var rt = GetOrCreateRuntimeLocked(accountId);
+                rt.DesiredRun = true;
+                rt.Launching = true;
+                rt.SessionGen++;
+                myGen = rt.SessionGen;
+                rt.Running = true;
+                rt.Connected = false;
+                rt.Paused = false;
+                rt.Pid = 0;
+                rt.Hwnd = IntPtr.Zero;
+                rt.Headless = useHeadless;
+                rt.ActiveProxy = proxyLabel;
+                rt.FsmState = "LOGIN";
+                rt.StatusText = useHeadless ? "Đang khởi chạy Swarm Ẩn..." : "Đang mở cửa sổ game...";
+                rt.StartedAt = startNow;
+                rt.LastHeartbeat = startNow;
+                rt.LastError = "";
+                rt.HighRamSinceMs = 0;
+            }
+
             try
             {
                 int pid;
                 IntPtr hwnd = IntPtr.Zero;
-                if (headless && SwarmDaemon.IsAvailable(st.GameExePath))
+                if (useHeadless)
                 {
                     pid = _swarm.StartAccount(st.GameExePath, acc, sv, prof, proxyUri, _hub.Port);
                 }
                 else
                 {
-                    headless = false;
                     var res = GameLauncher.StartVisibleClient(_store, st, acc, sv, prof, proxyUri, false);
                     pid = res.Pid;
                     hwnd = res.Hwnd;
                 }
 
                 long now = TimeUtil.NowUnixMs();
+                bool cancelledMidLaunch = false;
                 lock (_lock)
                 {
                     var rt = GetOrCreateRuntimeLocked(accountId);
-                    rt.DesiredRun = true;
-                    rt.SessionGen++;
-                    rt.Running = true;
-                    rt.Connected = false;
-                    rt.Paused = false;
-                    rt.Pid = pid;
-                    rt.Hwnd = hwnd;
-                    rt.Headless = headless;
-                    rt.ActiveProxy = proxyLabel;
-                    rt.FsmState = "LOGIN";
-                    rt.StatusText = headless ? "Đang khởi chạy Swarm Ẩn..." : "Đang mở cửa sổ game...";
-                    rt.StartedAt = now;
-                    rt.LastHeartbeat = now;
-                    rt.LastError = "";
-                    rt.HighRamSinceMs = 0;
+                    if (!rt.DesiredRun || rt.SessionGen != myGen)
+                    {
+                        cancelledMidLaunch = true;
+                    }
+                    else
+                    {
+                        rt.Launching = false;
+                        rt.Running = true;
+                        rt.Pid = pid;
+                        rt.Hwnd = hwnd;
+                        rt.Headless = useHeadless;
+                        rt.StartedAt = now;
+                        rt.LastHeartbeat = now;
+                    }
                 }
-                AddLog("INFO", acc.Username, (headless ? "Mở Treo Ẩn (Swarm)" : "Mở Hiện") + " · " + sv.Name + " · Proxy: " + proxyLabel);
-                if (!headless && st.AutoArrangeGrid) ArrangeWindows();
+                if (cancelledMidLaunch)
+                {
+                    if (useHeadless) _swarm.StopAccount(accountId);
+                    else if (pid > 0) Win32Native.KillProcess(pid);
+                    return;
+                }
+                AddLog("INFO", acc.Username, (useHeadless ? "Mở Treo Ẩn (Swarm)" : "Mở Hiện") + " · " + sv.Name + " · Proxy: " + proxyLabel);
+                if (!useHeadless && st.AutoArrangeGrid) ArrangeWindows();
             }
             catch (Exception ex)
             {
-                SetRuntimeError(accountId, ex.Message);
+                lock (_lock)
+                {
+                    var rt = GetOrCreateRuntimeLocked(accountId);
+                    if (rt.SessionGen == myGen)
+                    {
+                        rt.Launching = false;
+                        rt.Running = false;
+                        rt.DesiredRun = false;
+                        rt.Pid = 0;
+                        rt.Hwnd = IntPtr.Zero;
+                        rt.FsmState = "ERROR";
+                        rt.StatusText = ex.Message;
+                        rt.LastError = ex.Message;
+                    }
+                }
                 AddLog("ERROR", acc.Username, "Lỗi mở game: " + ex.Message);
             }
         }
@@ -321,6 +382,7 @@ namespace ModX.AutoSkh.Engine
                     pid = rt.Pid;
                     wasHeadless = rt.Headless;
                     rt.DesiredRun = false;
+                    rt.Launching = false;
                     rt.SessionGen++;
                     rt.Running = false;
                     rt.Connected = false;
@@ -380,6 +442,7 @@ namespace ModX.AutoSkh.Engine
             lock (_lock)
             {
                 _autoRunning = false;
+                _restartTimes.Clear();
                 _maint.ForceResumeAll();
                 ids = _runtimes.Where(kv => kv.Value.Running || kv.Value.FsmState == "MAINT").Select(kv => kv.Key).ToList();
             }

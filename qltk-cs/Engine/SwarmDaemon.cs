@@ -11,6 +11,7 @@ namespace ModX.AutoSkh.Engine
     {
         private readonly object _lock = new object();
         private readonly Action<string, string> _onExit;
+        private readonly Action<string> _onError;
         private Process _proc;
         private StreamWriter _stdin;
         private int _pid;
@@ -18,9 +19,10 @@ namespace ModX.AutoSkh.Engine
         private readonly HashSet<string> _active = new HashSet<string>();
         private ManualResetEventSlim _readyEv = new ManualResetEventSlim(false);
 
-        public SwarmDaemon(Action<string, string> onAccountExit)
+        public SwarmDaemon(Action<string, string> onAccountExit, Action<string> onError = null)
         {
             _onExit = onAccountExit;
+            _onError = onError;
         }
 
         public static void ResolvePaths(string gameExePath, out string swarmExe, out string resDir)
@@ -104,6 +106,18 @@ namespace ModX.AutoSkh.Engine
                         bool was;
                         lock (_lock) { was = _active.Remove(id); }
                         if (was && _onExit != null) _onExit(id, reason);
+                    }
+                    else if (kind == "error")
+                    {
+                        string id = JsonUtil.GetStr(ev, "account_id");
+                        string reason = JsonUtil.GetStr(ev, "reason");
+                        if (_onError != null && !string.IsNullOrEmpty(reason)) _onError(reason);
+                        if (!string.IsNullOrEmpty(id))
+                        {
+                            bool was;
+                            lock (_lock) { was = _active.Remove(id); }
+                            if (was && _onExit != null) _onExit(id, reason);
+                        }
                     }
                 }
             }

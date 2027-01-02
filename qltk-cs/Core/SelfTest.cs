@@ -169,7 +169,41 @@ namespace ModX.AutoSkh.Core
                 if (!UpdaterClient.TryParsePortalBootstrap(sampleBoot, out utag, out uurl) || utag != "v2.7.0" || uurl != "https://antibug.online/dl/auto-skh")
                     throw new Exception("UpdaterClient bootstrap parse failed");
 
-                Console.WriteLine("CS_QLTK_SELFTEST: PASS sig=" + sig + " vault_decrypted=" + decryptedRealAccs + " sets=14 hub=OK maint=OK updater=OK");
+                // 12. Official Super 1/2/3 endpoints & legacy servers.json auto-migration
+                string migDir = Path.Combine(Path.GetTempPath(), "skh_cs_mig_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                try
+                {
+                    Directory.CreateDirectory(migDir);
+                    File.WriteAllText(Path.Combine(migDir, "servers.json"),
+                        "[{\"id\":\"sv8\",\"name\":\"Vũ trụ 8\",\"host\":\"dragon8.teamobi.com\",\"port\":14445},"
+                        + "{\"id\":\"sv9\",\"name\":\"Vũ trụ 9\",\"host\":\"dragon9.teamobi.com\",\"port\":14445},"
+                        + "{\"id\":\"sv13\",\"name\":\"Vũ trụ 13\",\"host\":\"dragon13.teamobi.com\",\"port\":14445},"
+                        + "{\"id\":\"sv14\",\"name\":\"Vũ trụ 14\",\"host\":\"dragon14.teamobi.com\",\"port\":14445},"
+                        + "{\"id\":\"super1\",\"name\":\"Super 1\",\"host\":\"super1.teamobi.com\",\"port\":14445},"
+                        + "{\"id\":\"super2\",\"name\":\"Super 2\",\"host\":\"super2.teamobi.com\",\"port\":14445}]",
+                        JsonUtil.Utf8NoBom);
+                    using (var mds = new DataStore(migDir))
+                    {
+                        var sp1 = mds.GetServer("super1");
+                        var sp2 = mds.GetServer("super2");
+                        var sp3 = mds.GetServer("super3");
+                        var sv8 = mds.GetServer("sv8");
+                        var sv14 = mds.GetServer("sv14");
+                        if (sp1 == null || sp1.Host != "dragon11.teamobi.com" || sp1.Port != 14446)
+                            throw new Exception("Super 1 migration failed: " + (sp1 != null ? sp1.Host + ":" + sp1.Port : "null"));
+                        if (sp2 == null || sp2.Host != "dragonsuper.teamobi.com" || sp2.Port != 17001)
+                            throw new Exception("Super 2 migration failed: " + (sp2 != null ? sp2.Host + ":" + sp2.Port : "null"));
+                        if (sp3 == null || sp3.Host != "dragonsuper3.teamobi.com" || sp3.Port != 17001)
+                            throw new Exception("Super 3 missing after migration");
+                        if (sv8 == null || sv8.Host != "dragon10.teamobi.com" || sv8.Port != 14446)
+                            throw new Exception("SV8 migration failed");
+                        if (sv14 == null || sv14.Host != "dragon14.teamobi.com" || sv14.Port != 18001)
+                            throw new Exception("SV14 migration failed");
+                    }
+                }
+                finally { try { Directory.Delete(migDir, true); } catch { } }
+
+                Console.WriteLine("CS_QLTK_SELFTEST: PASS sig=" + sig + " vault_decrypted=" + decryptedRealAccs + " sets=14 hub=OK maint=OK updater=OK servers=OK");
                 return 0;
             }
             catch (Exception ex)

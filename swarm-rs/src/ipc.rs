@@ -329,6 +329,9 @@ impl HubBridge {
             .unwrap_or_default();
 
             loop {
+                if out_rx.is_closed() {
+                    return;
+                }
                 match TcpStream::connect(addr).await {
                     Ok(stream) => {
                         let _ = stream.set_nodelay(true);
@@ -387,6 +390,9 @@ impl HubBridge {
                             return;
                         }
                     }
+                }
+                if out_rx.is_closed() {
+                    return;
                 }
                 sleep(Duration::from_secs(1)).await;
             }

@@ -333,6 +333,7 @@ namespace ModX.AutoSkh.Engine
         {
             var acc = _store.GetAccount(accountId);
             string uname = acc != null ? acc.Username : accountId;
+            bool logErr = false;
             lock (_lock)
             {
                 AccountRuntime rt;
@@ -341,27 +342,35 @@ namespace ModX.AutoSkh.Engine
                     if (rt.FsmState == "MAINT")
                     {
                         rt.Running = false;
+                        rt.Launching = false;
                         rt.Connected = false;
                         rt.Pid = 0;
                         return;
                     }
+                    bool cleanStop = !rt.DesiredRun
+                        || string.IsNullOrEmpty(reason)
+                        || reason.IndexOf("stopped", StringComparison.OrdinalIgnoreCase) >= 0;
+                    rt.DesiredRun = false;
+                    rt.Launching = false;
                     rt.Running = false;
                     rt.Connected = false;
                     rt.Pid = 0;
-                    if (!string.IsNullOrEmpty(reason) && !reason.Contains("stopped"))
+                    if (!cleanStop)
                     {
                         rt.FsmState = "ERROR";
                         rt.StatusText = reason;
                         rt.LastError = reason;
+                        logErr = true;
                     }
                     else
                     {
                         rt.FsmState = "IDLE";
-                        rt.StatusText = "Đã dừng";
+                        if (string.IsNullOrEmpty(rt.StatusText) || rt.StatusText.StartsWith("Đang"))
+                            rt.StatusText = "Đã dừng";
                     }
                 }
             }
-            if (!string.IsNullOrEmpty(reason) && !reason.Contains("stopped"))
+            if (logErr)
                 AddLog("WARN", uname, "Swarm thoát: " + reason);
         }
     }

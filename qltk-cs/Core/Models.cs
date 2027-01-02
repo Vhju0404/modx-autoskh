@@ -354,6 +354,7 @@ namespace ModX.AutoSkh.Core
         public long HighRamSinceMs;
         public long LastTrimMs;
         public bool DesiredRun;
+        public bool Launching;
         public long SessionGen;
     }
 

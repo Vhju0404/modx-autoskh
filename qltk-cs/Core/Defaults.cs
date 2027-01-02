@@ -23,8 +23,8 @@ namespace ModX.AutoSkh.Core
                 new ServerConfig { Id = "sv13", Name = "Vũ trụ 13", Host = "dragon13.teamobi.com", Port = 14446 },
                 new ServerConfig { Id = "sv14", Name = "Vũ trụ 14", Host = "dragon14.teamobi.com", Port = 18001 },
                 new ServerConfig { Id = "sv15", Name = "Vũ trụ 15", Host = "dragon15.teamobi.com", Port = 14445 },
-                new ServerConfig { Id = "super1", Name = "Super 1", Host = "super1.teamobi.com", Port = 14445 },
-                new ServerConfig { Id = "super2", Name = "Super 2", Host = "super2.teamobi.com", Port = 14445 },
+                new ServerConfig { Id = "super1", Name = "Super 1", Host = "dragon11.teamobi.com", Port = 14446 },
+                new ServerConfig { Id = "super2", Name = "Super 2", Host = "dragonsuper.teamobi.com", Port = 17001 },
                 new ServerConfig { Id = "super3", Name = "Super 3", Host = "dragonsuper3.teamobi.com", Port = 17001 }
             };
         }

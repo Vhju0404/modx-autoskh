@@ -100,8 +100,8 @@ impl ServerEndpoint {
             "sv13" => ("dragon13.teamobi.com", 14446),
             "sv14" => ("dragon14.teamobi.com", 18001),
             "sv15" => ("dragon15.teamobi.com", 14445),
-            "super1" => ("super1.teamobi.com", 14445),
-            "super2" => ("super2.teamobi.com", 14445),
+            "super1" => ("dragon11.teamobi.com", 14446),
+            "super2" => ("dragonsuper.teamobi.com", 17001),
             "super3" => ("dragonsuper3.teamobi.com", 17001),
             _ => ("dragon6.teamobi.com", 14445),
         };
@@ -331,4 +331,23 @@ pub async fn apply_server_cmd(cmd: ServerCmd, fsm: &mut BotFsm, st: &mut crate::
         sleep(Duration::from_millis(150)).await;
     }
     should_exit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn official_super_and_merged_server_endpoints_match_teamobi_v250() {
+        let s1 = ServerEndpoint::from_id("super1");
+        assert_eq!((s1.host.as_str(), s1.port), ("dragon11.teamobi.com", 14446));
+        let s2 = ServerEndpoint::from_id("super2");
+        assert_eq!((s2.host.as_str(), s2.port), ("dragonsuper.teamobi.com", 17001));
+        let s3 = ServerEndpoint::from_id("super3");
+        assert_eq!((s3.host.as_str(), s3.port), ("dragonsuper3.teamobi.com", 17001));
+        let sv8 = ServerEndpoint::from_id("sv8");
+        assert_eq!((sv8.host.as_str(), sv8.port), ("dragon10.teamobi.com", 14446));
+        let sv14 = ServerEndpoint::from_id("sv14");
+        assert_eq!((sv14.host.as_str(), sv14.port), ("dragon14.teamobi.com", 18001));
+    }
 }

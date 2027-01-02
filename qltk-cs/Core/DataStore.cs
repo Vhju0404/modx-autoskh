@@ -69,12 +69,8 @@ namespace ModX.AutoSkh.Core
                 else
                 {
                     _servers = svs;
-                    if (!_servers.Any(s => string.Equals(s.Id, "super3", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        var s3 = Defaults.OfficialServers().First(s => s.Id == "super3");
-                        _servers.Add(s3);
+                    if (MigrateOfficialServersLocked(_servers))
                         JsonUtil.WriteFileAtomic(Path.Combine(DataDir, "servers.json"), _servers);
-                    }
                 }
 
                 var profs = JsonUtil.ReadFile<List<FarmProfile>>(Path.Combine(DataDir, "profiles.json"));
@@ -294,6 +290,45 @@ namespace ModX.AutoSkh.Core
                 if (_lootHistory.Count > 1000) _lootHistory.RemoveRange(1000, _lootHistory.Count - 1000);
                 JsonUtil.WriteFileAtomic(Path.Combine(DataDir, "loot_history.json"), _lootHistory);
             }
+        }
+
+        private static bool MigrateOfficialServersLocked(List<ServerConfig> list)
+        {
+            bool changed = false;
+            var official = Defaults.OfficialServers();
+            var byId = official.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var cur in list)
+            {
+                if (cur == null || string.IsNullOrEmpty(cur.Id)) continue;
+                ServerConfig want;
+                if (!byId.TryGetValue(cur.Id, out want)) continue;
+                string h = (cur.Host ?? "").Trim().ToLowerInvariant();
+                bool stale =
+                    (string.Equals(cur.Id, "super1", StringComparison.OrdinalIgnoreCase) && (h == "super1.teamobi.com" || h == "" || cur.Port <= 0))
+                    || (string.Equals(cur.Id, "super2", StringComparison.OrdinalIgnoreCase) && (h == "super2.teamobi.com" || h == "" || cur.Port <= 0))
+                    || (string.Equals(cur.Id, "sv8", StringComparison.OrdinalIgnoreCase) && h == "dragon8.teamobi.com" && cur.Port == 14445)
+                    || (string.Equals(cur.Id, "sv9", StringComparison.OrdinalIgnoreCase) && h == "dragon9.teamobi.com" && cur.Port == 14445)
+                    || (string.Equals(cur.Id, "sv13", StringComparison.OrdinalIgnoreCase) && h == "dragon13.teamobi.com" && cur.Port == 14445)
+                    || (string.Equals(cur.Id, "sv14", StringComparison.OrdinalIgnoreCase) && h == "dragon14.teamobi.com" && cur.Port == 14445);
+                if (stale)
+                {
+                    cur.Host = want.Host;
+                    cur.Port = want.Port;
+                    if (string.IsNullOrWhiteSpace(cur.Name)) cur.Name = want.Name;
+                    changed = true;
+                }
+            }
+
+            foreach (var want in official)
+            {
+                if (!list.Any(s => string.Equals(s.Id, want.Id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    list.Add(want);
+                    changed = true;
+                }
+            }
+            return changed;
         }
 
         private void SaveAccountsLocked()

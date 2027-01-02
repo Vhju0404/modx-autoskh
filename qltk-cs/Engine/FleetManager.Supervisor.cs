@@ -172,7 +172,7 @@ namespace ModX.AutoSkh.Engine
                 foreach (var kv in _runtimes)
                 {
                     var rt = kv.Value;
-                    if (!rt.Running) continue;
+                    if (!rt.Running || rt.Launching) continue;
                     if (rt.Pid > 0) ownedPids.Add(rt.Pid);
 
                     if (rt.Headless)

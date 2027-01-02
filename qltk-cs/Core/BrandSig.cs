@@ -11,8 +11,8 @@ namespace ModX.AutoSkh.Core
         public const string BrandTitle = "MOD X";
         public const string BrandTeam = "H TEAM";
         public const string BrandKey = "HX9#2026!HTEAM@MODX";
-        public const string AppVersion = "2.7.0";
-        public const string WindowTitle = "MOD X · H TEAM — Auto Up SKH v2.7 (Native C# Win2012+)";
+        public const string AppVersion = "2.7.1";
+        public const string WindowTitle = "MOD X · H TEAM — Auto Up SKH v2.7.1 (Native C# Win2012+)";
 
         public static string ComputeSessionSig(string accountId)
         {

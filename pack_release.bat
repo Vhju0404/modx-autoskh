@@ -3,8 +3,8 @@ setlocal
 cd /d "%~dp0"
 
 if not exist release mkdir release
-set "OUT_DIR=release\ModX_HTeam_AutoSKH_v270"
-set "OUT_ZIP=release\ModX_HTeam_AutoSKH_v270_Win2012_PureRust.zip"
+set "OUT_DIR=release\ModX_HTeam_AutoSKH_v271"
+set "OUT_ZIP=release\ModX_HTeam_AutoSKH_v271_Win2012_PureRust.zip"
 
 if exist "%OUT_DIR%" rmdir /s /q "%OUT_DIR%"
 if exist "%OUT_ZIP%" del /f /q "%OUT_ZIP%"

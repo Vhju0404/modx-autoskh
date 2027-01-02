@@ -92,7 +92,7 @@ pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
 
     let mut lines = BufReader::new(io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        let trimmed = line.trim();
+        let trimmed = strip_line_bom(&line);
         if trimmed.is_empty() {
             continue;
         }
@@ -200,5 +200,30 @@ pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
     let mut map = active.lock().await;
     for (_, tx) in map.drain() {
         let _ = tx.send(());
+    }
+}
+
+/// Strip leading/trailing whitespace and UTF-8 BOM (`\u{feff}`) emitted by .NET Framework 4.x
+/// `Process.StandardInput` on UTF-8 codepages before deserializing NDJSON daemon commands.
+fn strip_line_bom(raw: &str) -> &str {
+    raw.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_daemon_start_with_leading_utf8_bom() {
+        let with_bom = "\u{feff}{\"op\":\"start\",\"account_id\":\"acc_1\",\"username\":\"u1\",\"password\":\"p1\",\"host\":\"dragon11.teamobi.com\",\"port\":14446}\r\n";
+        let clean = strip_line_bom(with_bom);
+        match serde_json::from_str::<DaemonOp>(clean) {
+            Ok(DaemonOp::Start { account_id, host, port, .. }) => {
+                assert_eq!(account_id, "acc_1");
+                assert_eq!(host, "dragon11.teamobi.com");
+                assert_eq!(port, 14446);
+            }
+            _ => panic!("expected DaemonOp::Start after stripping UTF-8 BOM"),
+        }
     }
 }

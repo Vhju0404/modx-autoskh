@@ -1,4 +1,4 @@
-﻿MOD X · H TEAM — HƯỚNG DẪN SỬ DỤNG AUTO UP SET KÍCH HOẠT (SKH) v2.7.0
+﻿MOD X · H TEAM — HƯỚNG DẪN SỬ DỤNG AUTO UP SET KÍCH HOẠT (SKH) v2.7.1
 ======================================================================
 
 1. CÀI ĐẶT NHANH
@@ -13,7 +13,8 @@
    - Tab Kho Proxy (Ctrl+4): Dán danh sách Proxy HTTP / SOCKS5 và kiểm tra sống/chết trực tiếp qua cổng game.
    - Tab Cài đặt VPS (Ctrl+5): Thiết lập số luồng, lịch ca VN, Bảo trì thông minh, Captcha AI (antibug.online) và Telegram.
 
-3. TÍNH NĂNG MỚI NỔI BẬT Ở BẢN v2.7.0
+3. TÍNH NĂNG MỚI & BẢN VÁ NỔI BẬT Ở BẢN v2.7.1
+   - Vá triệt để lỗi Super 1 / Super 2 và lỗi tự thoát / Circuit Breaker (5 lần/10p): Sửa đúng máy chủ Super 1 (dragon11.teamobi.com:14446) & Super 2 (dragonsuper.teamobi.com:17001), tự động sửa data/servers.json cũ khi mở QLTK (giữ nguyên 100% acc/proxy), khóa race mở tab Hiện/Ẩn và xử lý sạch UTF-8 BOM ở SwarmDaemon .NET 4.x.
    - Bảo trì thông minh đa máy chủ (kiểu Mod PC): Tự bắt đếm ngược bảo trì, thoát sớm trước N phút theo từng server (SV7 bảo trì không ảnh hưởng Super 3), nhớ đúng các acc đang chạy, hỗ trợ 'Đăng nhập khi bảo trì', tự dò gói -27 Fresh DNS mỗi 20 giây để vào lại tự động và có nút '[▶ Vào lại ngay]'.
    - Lõi đánh quái v2.6.4 + Fresh DNS (1.1.1.1 / 8.8.8.8 UDP:53 + KeepAlive 15s/5s): Đánh mượt cả Đánh Thường (Không TĐLT, chống kick Lỗi đa mục tiêu) lẫn Có TĐLT, chống KS bám quái gần, gỡ né 0ms khi quái hồi sinh và cầu dao chống kẹt 0 dame.
    - Tự động cập nhật 1 click (update.exe thuần Rust Win32): Bấm nút '⬆ Cập nhật' ở góc phải trên cùng QLTK (hoặc chạy trực tiếp update.exe) để lên bản mới nhất — bảo toàn 100% thư mục data/.
