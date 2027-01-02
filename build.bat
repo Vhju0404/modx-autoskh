@@ -1,17 +1,9 @@
 @echo off
-chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
 set "PATH=%USERPROFILE%\.cargo\bin;C:\Tools\mingw64\bin;%PATH%"
 set "RUSTUP_TOOLCHAIN=1.77.2-x86_64-pc-windows-gnu"
-set "GO_BIN=%USERPROFILE%\sdk\go1.20.14\bin\go.exe"
-if not exist "%GO_BIN%" (
-    echo [FAIL] Missing Go 1.20.14 at %GO_BIN% - required for Windows Server 2012 R2 Subsystem=6.1!
-    exit /b 1
-)
-set "CGO_ENABLED=0"
-set "GOAMD64=v1"
 
 for %%I in ("%CD%\..\Client-Game nro\nro-client-rs") do set "NRO_CLIENT_RS=%%~fI"
 for %%I in ("%CD%\..") do set "WORKSPACE_PARENT=%%~fI"
@@ -21,11 +13,11 @@ set "CD_ESC=%CD:\=\\%"
 set "NRO_ESC=%NRO_CLIENT_RS:\=\\%"
 set "RF_CFG=build.rustflags=[\"-C\",\"link-self-contained=yes\",\"--remap-path-prefix=%UP_ESC%=/u\",\"--remap-path-prefix=%WP_ESC%=/w\",\"--remap-path-prefix=%CD_ESC%=/src\",\"--remap-path-prefix=%NRO_ESC%=/nro\"]"
 
-echo === [1/5] Rust 1.77.2 Workspace Unit Tests (swarm-rs + client-rs) ===
+echo === [1/5] Rust 1.77.2 Workspace Unit Tests (swarm-rs + client-rs + updater-rs) ===
 cargo +1.77.2 test --workspace --config "%RF_CFG%"
 if errorlevel 1 exit /b 1
 
-echo === [2/5] Build Pure Rust Client + Swarm (Win Server 2012 R2 - Win 11) ===
+echo === [2/5] Build Pure Rust Client + Swarm + Updater (Win Server 2012 R2 - Win 11) ===
 cargo +1.77.2 build --release --workspace --config "%RF_CFG%"
 if errorlevel 1 exit /b 1
 
@@ -34,22 +26,20 @@ copy /Y "target\release\nro-swarm.exe" "game\nro-swarm.exe" >nul
 if errorlevel 1 exit /b 1
 copy /Y "target\release\nro-client.exe" "game\nro-client.exe" >nul
 if errorlevel 1 exit /b 1
+copy /Y "target\release\update.exe" "update.exe" >nul
+if errorlevel 1 exit /b 1
 if exist "game\NroClient250.exe" del /f /q "game\NroClient250.exe" >nul
 
-echo === [3/5] Build Go 1.20.14 QLTK (ModX_HTeam_AutoSKH.exe) + Go Tests ===
-"%GO_BIN%" version
-"%GO_BIN%" test -count=1 ./...
-if errorlevel 1 exit /b 1
-"%GO_BIN%" build -trimpath -ldflags="-s -w -H=windowsgui" -o ModX_HTeam_AutoSKH.exe .
+echo === [3/5] Build Native C# WinForms QLTK (.NET 4.x, ~310KB, Win 2012 R2 - Win 11) ===
+powershell -NoProfile -ExecutionPolicy Bypass -File "%CD%\qltk-cs\build_qltk.ps1" -OutExe "%CD%\ModX_HTeam_AutoSKH.exe"
 if errorlevel 1 exit /b 1
 
 echo === [4/5] Win Server 2012 R2 PE ABI Audit (Subsystem max 6.1, Zero Win10-only DLLs) ===
-for %%E in ("ModX_HTeam_AutoSKH.exe" "game\nro-swarm.exe" "game\nro-client.exe") do (
+for %%E in ("game\nro-swarm.exe" "game\nro-client.exe" "update.exe") do (
     echo   Checking %%~E ...
     objdump -p %%E | findstr /I /C:"api-ms-win-" /C:"ProcessPrng" /C:"bcryptprimitives" /C:"WaitOnAddress" /C:"GetTempPath2W" /C:"SetThreadDescription" >nul
     if not errorlevel 1 (
         echo   [FAIL] %%~E imports Win10-only symbols!
-        objdump -p %%E | findstr /I /C:"api-ms-win-" /C:"ProcessPrng" /C:"bcryptprimitives" /C:"WaitOnAddress" /C:"GetTempPath2W" /C:"SetThreadDescription"
         exit /b 1
     )
     objdump -p %%E | findstr /I /C:"MajorSubsystemVersion	10" /C:"MajorSubsystemVersion 10" >nul
@@ -60,13 +50,17 @@ for %%E in ("ModX_HTeam_AutoSKH.exe" "game\nro-swarm.exe" "game\nro-client.exe")
     echo   [OK] %%~E Win2012R2 clean
 )
 
-echo === [5/5] Pure Rust Client + Swarm Offline Self-Test + Win32 DIB Smoke Test ===
+echo === [5/5] Offline Self-Tests (C# QLTK + Rust Swarm + Rust Client + Updater) ===
+"ModX_HTeam_AutoSKH.exe" --selftest --data-dir "%CD%\data"
+if errorlevel 1 exit /b 1
 "game\nro-swarm.exe" --selftest
 if errorlevel 1 exit /b 1
 "game\nro-client.exe" --selftest --width 380 --height 240
 if errorlevel 1 exit /b 1
 "game\nro-client.exe" --smoke-window-ms 400 --width 380 --height 240
 if errorlevel 1 exit /b 1
+"update.exe" --selftest
+if errorlevel 1 exit /b 1
 
-echo [OK] BUILD ALL CLEAN (Win Server 2012 R2 - Win 11 Native Pure Rust + Go 1.20.14)!
+echo [OK] BUILD ALL CLEAN (Native C# WinForms QLTK + Pure Rust Swarm/Client/Updater - Win 2012 R2 to Win 11)!
 exit /b 0

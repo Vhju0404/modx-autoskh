@@ -31,14 +31,20 @@ pub fn set_client_type(info_blob: &[u8]) -> Packet {
     pkt(-29, w)
 }
 
-/// `Service.login(user, pass, "2.5.0", 0)` -> `cmd=-29, sub=0`.
+pub fn is_guest_username(username: &str) -> bool {
+    let u = username.trim();
+    u.len() >= 5 && !u.contains('@') && u[..4].eq_ignore_ascii_case("user")
+}
+
+/// `Service.login(user, pass, "2.5.0", type)` -> `cmd=-29, sub=0` (`type=1` for TeaMobi guest `User*`).
 pub fn login(username: &str, password: &str) -> Packet {
+    let is_guest = password.is_empty() && is_guest_username(username);
     let mut w = Writer::with_capacity(64);
     w.write_i8(0);
     w.write_utf(username);
     w.write_utf(password);
     w.write_utf(CLIENT_VERSION);
-    w.write_i8(0);
+    w.write_i8(if is_guest { 1 } else { 0 });
     pkt(-29, w)
 }
 

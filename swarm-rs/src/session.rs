@@ -5,6 +5,7 @@ use tokio::sync::oneshot;
 use tokio::time::sleep;
 
 use crate::bot::fsm::{BotEvent, BotFsm};
+use crate::bot::maint::parse_maintenance_remaining_secs;
 use crate::bot::profile::FarmProfile;
 use crate::ipc::HubBridge;
 use crate::proto::{rx, tx};
@@ -78,6 +79,11 @@ async fn run_session_inner(
     fsm.override_map_id = cfg.override_map_id;
     fsm.override_zone_mode = cfg.override_zone_mode.clone();
     fsm.override_zone_id = cfg.override_zone_id;
+    fsm.coord_x = cfg.coord_x;
+    fsm.coord_y = cfg.coord_y;
+    if cfg.title_expiry_ms > 0 {
+        fsm.shop.title_expiry_ms = cfg.title_expiry_ms;
+    }
 
     let mut sticky_sid = if cfg.base_proxy.is_sticky_template() {
         random_session_id()
@@ -278,6 +284,17 @@ async fn run_session_inner(
                         need_reconnect_delay = Some(Duration::from_secs(wait_s + 2));
                         break;
                     }
+                    if let Some(rem_secs) = parse_maintenance_remaining_secs(&notice) {
+                        if rem_secs == 0 {
+                            if let Some(b) = bridge.as_ref() { b.send_event("server_maintenance", &notice); }
+                            conn.shutdown().await;
+                            return SessionOutcome::Maintenance(notice);
+                        }
+                        if let Some(b) = bridge.as_ref() {
+                            b.send_event("maint_countdown", &format!("{}|{}", rem_secs, notice));
+                        }
+                        continue;
+                    }
                     match classify_create_char_dialog(&notice) {
                         CreateCharDialogAction::FatalAuth => {
                             if let Some(b) = bridge.as_ref() { b.send_event("fatal_error", &notice); }
@@ -454,6 +471,11 @@ async fn run_session_inner(
                                 BotEvent::MaintNotice(m) => {
                                     if let Some(b) = bridge.as_ref() { b.send_event("maint_notice", &m); }
                                 }
+                                BotEvent::MaintCountdown(rem_secs, m) => {
+                                    if let Some(b) = bridge.as_ref() {
+                                        b.send_event("maint_countdown", &format!("{}|{}", rem_secs, m));
+                                    }
+                                }
                                 BotEvent::ServerMaintenance(m) => {
                                     if let Some(b) = bridge.as_ref() { b.send_event("server_maintenance", &m); }
                                     conn.shutdown().await;
@@ -486,10 +508,10 @@ async fn run_session_inner(
                     if verbose && last_log_at.elapsed() >= Duration::from_secs(4) {
                         last_log_at = Instant::now();
                         println!(
-                            "[{}] {} | map={} K{} ({},{}) | SM={} Ng={}+{} | hits={} kills={} pace=+{}ms/{:.0}% pick={} | [{}] {}",
+                            "[{}] {} | map={} K{} ({},{}) | SM={} Ng={}+{} | hits={} kills={} pace={}ms(+{}ms)/{:.0}% pick={} | [{}] {}",
                             cfg.cred.username, st.char_name, st.map_id, st.zone_id, st.cx, st.cy,
                             st.power, st.luong, st.luong_khoa,
-                            st.total_hits, st.mobs_killed, fsm.pacer.extra_margin_ms, fsm.pacer.accuracy_pct(), st.pick_tx,
+                            st.total_hits, st.mobs_killed, fsm.pacer.last_effective_cd_ms.max(fsm.pacer.dynamic_floor_ms), fsm.pacer.extra_margin_ms, fsm.pacer.accuracy_pct(), st.pick_tx,
                             fsm.fsm_state, fsm.status_text
                         );
                     }

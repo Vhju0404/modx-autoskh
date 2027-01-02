@@ -11,6 +11,7 @@ use tokio::time::{sleep, timeout};
 use crate::accounts::AccountCred;
 use crate::bot::fsm::BotFsm;
 use crate::bot::profile::FarmProfile;
+use crate::fresh_dns::invalidate_dns_cache;
 use crate::ipc::ServerCmd;
 use crate::proto::codec::{parse_key_exchange, write_frame, FrameDecoder, NroCipher, Packet};
 use crate::proto::tx;
@@ -122,6 +123,9 @@ pub struct SessionConfig {
     pub override_map_id: Option<u16>,
     pub override_zone_mode: String,
     pub override_zone_id: i8,
+    pub coord_x: i16,
+    pub coord_y: i16,
+    pub title_expiry_ms: i64,
     pub farm_max_secs: u64,
 }
 
@@ -160,13 +164,22 @@ impl LiveConn {
         server: &ServerEndpoint,
         info_blob: &[u8],
     ) -> std::io::Result<Self> {
-        let mut stream = connect_tcp(proxy, &server.host, server.port, Duration::from_secs(14)).await?;
+        let mut stream = match connect_tcp(proxy, &server.host, server.port, Duration::from_secs(14)).await {
+            Ok(s) => s,
+            Err(e) => {
+                invalidate_dns_cache(&server.host);
+                return Err(e);
+            }
+        };
         let mut cipher = NroCipher::default();
         let mut decoder = FrameDecoder::new();
         let mut read_tmp = [0u8; 2048];
 
         let key_req = tx::get_session_key();
-        write_frame(&mut stream, &mut cipher, key_req.cmd, &key_req.data).await?;
+        if let Err(e) = write_frame(&mut stream, &mut cipher, key_req.cmd, &key_req.data).await {
+            invalidate_dns_cache(&server.host);
+            return Err(e);
+        }
 
         let deadline = Instant::now() + Duration::from_secs(12);
         let key_pkt = loop {
@@ -175,17 +188,28 @@ impl LiveConn {
             }
             let rem = deadline.saturating_duration_since(Instant::now());
             if rem.is_zero() {
+                invalidate_dns_cache(&server.host);
                 return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "key exchange timeout"));
             }
-            let n = timeout(rem, stream.read(&mut read_tmp))
-                .await
-                .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "key exchange timeout"))??;
+            let n = match timeout(rem, stream.read(&mut read_tmp)).await {
+                Ok(Ok(n)) => n,
+                Ok(Err(e)) => {
+                    invalidate_dns_cache(&server.host);
+                    return Err(e);
+                }
+                Err(_) => {
+                    invalidate_dns_cache(&server.host);
+                    return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "key exchange timeout"));
+                }
+            };
             if n == 0 {
+                invalidate_dns_cache(&server.host);
                 return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "eof before key"));
             }
             decoder.push(&read_tmp[..n]);
         };
         if key_pkt.cmd != -27 {
+            invalidate_dns_cache(&server.host);
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("expected -27, got {}", key_pkt.cmd)));
         }
         let _ = parse_key_exchange(&key_pkt.data, &mut cipher)?;
@@ -264,6 +288,19 @@ pub fn apply_server_cmd_sync(
             }
             if let Some(zi) = cmd.data.get("zone_id").and_then(|v| v.as_i64()) {
                 fsm.override_zone_id = zi as i8;
+            }
+            if let Some(cx) = cmd.data.get("coord_x").and_then(|v| v.as_i64()) {
+                fsm.coord_x = cx.clamp(0, i16::MAX as i64) as i16;
+            }
+            if let Some(cy) = cmd.data.get("coord_y").and_then(|v| v.as_i64()) {
+                fsm.coord_y = cy.clamp(0, i16::MAX as i64) as i16;
+            }
+        }
+        "session_sync" => {
+            if let Some(exp) = cmd.data.get("title_expiry_ms").and_then(|v| v.as_i64()) {
+                if exp > fsm.shop.title_expiry_ms {
+                    fsm.shop.title_expiry_ms = exp;
+                }
             }
         }
         "switch_zone" => {

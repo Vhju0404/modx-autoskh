@@ -1,8 +1,9 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::io::Write;
+use std::sync::{Arc, Mutex as StdMutex};
 
 use serde::{Deserialize, Serialize};
-use tokio::io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{self, AsyncBufReadExt, BufReader};
 use tokio::sync::{oneshot, Mutex};
 
 use crate::accounts::AccountCred;
@@ -32,6 +33,12 @@ enum DaemonOp {
         zone_mode: String,
         #[serde(default)]
         zone_id: i32,
+        #[serde(default)]
+        coord_x: i16,
+        #[serde(default)]
+        coord_y: i16,
+        #[serde(default)]
+        title_expiry_ms: i64,
         #[serde(default = "neg_one_i8")]
         preferred_gender: i8,
         #[serde(default)]
@@ -57,18 +64,20 @@ struct DaemonEvent<'a> {
     reason: Option<&'a str>,
 }
 
-async fn emit_stdout(out_mu: &Arc<Mutex<io::Stdout>>, ev: &DaemonEvent<'_>) {
+fn emit_stdout(out_mu: &Arc<StdMutex<std::io::Stdout>>, ev: &DaemonEvent<'_>) {
     if let Ok(line) = serde_json::to_string(ev) {
-        let mut w = out_mu.lock().await;
-        let _ = w.write_all(format!("{}\n", line).as_bytes()).await;
-        let _ = w.flush().await;
+        if let Ok(mut w) = out_mu.lock() {
+            if w.write_all(format!("{}\n", line).as_bytes()).is_ok() {
+                let _ = w.flush();
+            }
+        }
     }
 }
 
-/// Long-lived Win32 IOCP daemon controlled by Go QLTK via STDIN/STDOUT NDJSON.
-/// Automatically stops every active session when STDIN hits EOF (Go QLTK exits).
+/// Long-lived Win32 IOCP daemon controlled by QLTK via STDIN/STDOUT NDJSON.
+/// Automatically stops every active session when STDIN hits EOF (QLTK exits).
 pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
-    let stdout = Arc::new(Mutex::new(io::stdout()));
+    let stdout = Arc::new(StdMutex::new(std::io::stdout()));
     let active: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>> = Arc::new(Mutex::new(HashMap::new()));
 
     emit_stdout(
@@ -79,8 +88,7 @@ pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
             account_id: None,
             reason: None,
         },
-    )
-    .await;
+    );
 
     let mut lines = BufReader::new(io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -101,8 +109,7 @@ pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
                         account_id: None,
                         reason: Some(&msg),
                     },
-                )
-                .await;
+                );
                 continue;
             }
         };
@@ -118,6 +125,9 @@ pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
                 map_id,
                 zone_mode,
                 zone_id,
+                coord_x,
+                coord_y,
+                title_expiry_ms,
                 preferred_gender,
                 profile,
             } => {
@@ -139,6 +149,9 @@ pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
                     override_map_id: if map_id >= 0 { Some(map_id as u16) } else { None },
                     override_zone_mode: if zone_mode.is_empty() { profile.zone_strategy.clone() } else { zone_mode },
                     override_zone_id: zone_id as i8,
+                    coord_x,
+                    coord_y,
+                    title_expiry_ms,
                     farm_max_secs: 0, // run 24/7 until milestone or stop
                 };
                 let (stop_tx, stop_rx) = oneshot::channel();
@@ -151,8 +164,7 @@ pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
                         account_id: Some(&account_id),
                         reason: None,
                     },
-                )
-                .await;
+                );
 
                 let w = world.clone();
                 let g = graph.clone();
@@ -172,8 +184,7 @@ pub async fn run_daemon(world: Arc<SharedWorld>, graph: Arc<MapGraph>) {
                             account_id: Some(&aid),
                             reason: Some(&reason),
                         },
-                    )
-                    .await;
+                    );
                 });
             }
             DaemonOp::Stop { account_id } => {

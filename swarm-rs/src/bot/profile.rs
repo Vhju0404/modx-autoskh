@@ -74,6 +74,8 @@ pub struct FarmProfile {
     pub show_mob_graphics: bool,
     pub show_char_graphics: bool,
     pub fast_attack_no_anim: bool,
+    #[serde(default)]
+    pub horizontal_inventory: bool,
     #[serde(default = "default_pace_mode")]
     pub attack_pace_mode: String, // "auto" (AIMD AutoPacer) | "turbo" | "safe_pc"
     pub attack_skill_mode: String,
@@ -138,6 +140,7 @@ impl Default for FarmProfile {
             show_mob_graphics: true,
             show_char_graphics: true,
             fast_attack_no_anim: true,
+            horizontal_inventory: false,
             attack_pace_mode: default_pace_mode(),
             attack_skill_mode: "punch_only".into(),
             attack_skill_slots: vec![1],

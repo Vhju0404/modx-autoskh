@@ -4,8 +4,9 @@ use std::sync::Arc;
 use crate::bot::combat_helper::AirHoverState;
 use crate::bot::filter::{BagAttemptCache, ICON_CLOVER, ICON_TDLT, ITEM_CLOVER};
 use crate::bot::loot_pick::LootPickState;
+use crate::bot::maint::parse_maintenance_remaining_secs;
 use crate::bot::profile::FarmProfile;
-use crate::bot::shop::{has_bag_item, tdlt_minutes_in_bag, use_bag_item_pkt, SkhShopManager};
+use crate::bot::shop::{has_bag_item, tdlt_minutes_in_bag, use_bag_item_pkt, use_valid_tdlt_pkt, SkhShopManager};
 use crate::bot::tuner::AutoPacer;
 use crate::proto::codec::Packet;
 use crate::proto::tx;
@@ -22,6 +23,7 @@ pub enum BotEvent {
     BoxFull(String),
     TitleAcquired(String),
     MaintNotice(String),
+    MaintCountdown(i32, String),
     ServerMaintenance(String),
     StuckRestart(String),
     RequestExit,
@@ -32,6 +34,8 @@ pub struct BotFsm {
     pub override_map_id: Option<u16>,
     pub override_zone_mode: String,
     pub override_zone_id: i8,
+    pub coord_x: i16,
+    pub coord_y: i16,
     pub paused: bool,
     pub fsm_state: String,
     pub status_text: String,
@@ -69,6 +73,8 @@ pub struct BotFsm {
     pub(crate) last_clover_ms: i64,
     pub(crate) last_up_pot_ms: i64,
     pub(crate) last_bag_op_ms: i64,
+    pub(crate) last_drop_ms: i64,
+    pub(crate) pet_wake_until_ms: i64,
     pub(crate) last_attack_ms: i64,
     pub(crate) last_combat_move_ms: i64,
     pub(crate) last_wiggle_ms: i64,
@@ -77,6 +83,9 @@ pub struct BotFsm {
     pub(crate) last_hit_mob_id: Option<u8>,
     pub(crate) last_hit_mob_hp: i64,
     pub(crate) same_mob_miss_count: u8,
+    pub(crate) consecutive_zero_hit_mobs: u8,
+    pub(crate) combat_backoff_until_ms: i64,
+    pub(crate) last_skill_switch_ms: i64,
     pub(crate) last_zone_req_ms: i64,
     pub(crate) last_zone_ask_ms: i64,
     pub(crate) last_ticket_ms: i64,
@@ -103,6 +112,8 @@ impl BotFsm {
             override_map_id: None,
             override_zone_mode: "profile".into(),
             override_zone_id: 0,
+            coord_x: 0,
+            coord_y: 0,
             paused: false,
             fsm_state: "LOGIN".into(),
             status_text: "Đang khởi động...".into(),
@@ -139,6 +150,8 @@ impl BotFsm {
             last_clover_ms: 0,
             last_up_pot_ms: 0,
             last_bag_op_ms: 0,
+            last_drop_ms: 0,
+            pet_wake_until_ms: 0,
             last_attack_ms: 0,
             last_combat_move_ms: 0,
             last_wiggle_ms: 0,
@@ -147,6 +160,9 @@ impl BotFsm {
             last_hit_mob_id: None,
             last_hit_mob_hp: 0,
             same_mob_miss_count: 0,
+            consecutive_zero_hit_mobs: 0,
+            combat_backoff_until_ms: 0,
+            last_skill_switch_ms: 0,
             last_zone_req_ms: 0,
             last_zone_ask_ms: 0,
             last_ticket_ms: 0,
@@ -222,6 +238,9 @@ impl BotFsm {
         self.last_hit_mob_id = None;
         self.last_hit_mob_hp = 0;
         self.same_mob_miss_count = 0;
+        self.consecutive_zero_hit_mobs = 0;
+        self.combat_backoff_until_ms = 0;
+        self.last_skill_switch_ms = 0;
         self.mob_approach_id = None;
         self.mob_approach_since_ms = 0;
     }
@@ -241,6 +260,9 @@ impl BotFsm {
         self.last_hit_mob_id = None;
         self.last_hit_mob_hp = 0;
         self.same_mob_miss_count = 0;
+        self.consecutive_zero_hit_mobs = 0;
+        self.combat_backoff_until_ms = 0;
+        self.last_skill_switch_ms = 0;
         self.mob_approach_id = None;
         self.mob_approach_since_ms = 0;
         self.last_exp_ms = now_ms;
@@ -304,13 +326,21 @@ impl BotFsm {
             .chain(st.pending_dialog_queue.drain(..))
             .collect();
         for txt in notices {
-            match classify_maintenance(&txt) {
-                MaintenanceKind::Active | MaintenanceKind::Imminent => {
+            if let Some(rem_secs) = parse_maintenance_remaining_secs(&txt) {
+                if rem_secs == 0 {
                     evs.push(BotEvent::ServerMaintenance(txt));
                     return (pkts, evs);
                 }
-                MaintenanceKind::AdvanceWarning => evs.push(BotEvent::MaintNotice(txt.clone())),
-                MaintenanceKind::None => {}
+                evs.push(BotEvent::MaintCountdown(rem_secs, txt.clone()));
+            } else {
+                match classify_maintenance(&txt) {
+                    MaintenanceKind::Active | MaintenanceKind::Imminent => {
+                        evs.push(BotEvent::ServerMaintenance(txt));
+                        return (pkts, evs);
+                    }
+                    MaintenanceKind::AdvanceWarning => evs.push(BotEvent::MaintNotice(txt.clone())),
+                    MaintenanceKind::None => {}
+                }
             }
             if let Some(msg) = self.shop.on_server_text(&txt, st, &self.profile, now_ms) {
                 evs.push(BotEvent::LowGem(msg));
@@ -328,14 +358,34 @@ impl BotFsm {
             }
             if low.contains("khongtheban") {
                 self.bag_cache.mark_last_sell_rejected();
+            } else if low.contains("khongthevut") || low.contains("khongthebo") {
+                self.bag_cache.mark_last_drop_rejected();
             } else if self.is_store_mode && (low.contains("ruongdaday") || low.contains("ruongdodaday") || low.contains("ruongkhongcon")) {
                 self.handle_box_full(st, now_ms, &mut evs);
             } else if self.is_store_mode && low.contains("khongthecat") {
                 self.bag_cache.mark_last_store_rejected();
             }
+            if low.contains("kichhoat") {
+                if let Some(dl) = parse_vn_deadline_ms(&txt) {
+                    self.set_deadline_ms = dl;
+                }
+            }
+            if self.profile.is_pet_mode() {
+                if low.contains("saosuphukhongdanh") || low.contains("danhdi") {
+                    self.pet_wake_until_ms = now_ms + 3_000;
+                } else if (low.contains("suphu") || low.contains("detu"))
+                    && (low.contains("doi") || low.contains("hetda") || low.contains("sapchet"))
+                    && (self.last_bean_ms == 0 || now_ms - self.last_bean_ms >= 2500)
+                {
+                    if let Some(bean_tid) = st.find_bean_template_id(world) {
+                        self.last_bean_ms = now_ms;
+                        pkts.push(tx::use_item(0, 1, -1, bean_tid));
+                    }
+                }
+            }
             if low.contains("danhhieudangduocsudung") || low.contains("sudungdanhhieu") || low.contains("nhandanhhieu") {
                 self.shop.title_name = "Tay nhanh hơn não".into();
-                self.shop.title_expiry_ms = now_ms + 7 * 86_400_000;
+                self.shop.title_expiry_ms = crate::state::wall_now_ms() + 7 * 86_400_000;
                 if self.shop.active_kind == "title" {
                     evs.push(BotEvent::TitleAcquired("Đã xác nhận danh hiệu Tay nhanh hơn não (+20% MM)".into()));
                     self.shop.reset_transient();
@@ -357,6 +407,8 @@ impl BotFsm {
             self.air_hover.reset();
             self.locked_mob_id = None;
             self.same_mob_miss_count = 0;
+            self.consecutive_zero_hit_mobs = 0;
+            self.combat_backoff_until_ms = 0;
             self.empty_mob_since_ms = 0;
             self.empty_mob_resync_sent = false;
         }
@@ -437,8 +489,11 @@ impl BotFsm {
             return (pkts, evs);
         }
 
-        // P2: Store SKH/Star at Home
+        // P2: Drop unwanted non-SKH/non-star items (2-step -43) + Store SKH/Star at Home
         self.bag_cache.prune(&st.bag);
+        if self.tick_drop_items(st, world, now_ms, &mut pkts) {
+            return (pkts, evs);
+        }
         let store_cnt = self.count_to_store(st, world);
         if self.profile.auto_store_house && now_ms >= self.store_cd_until && store_cnt > 0 {
             if !is_box_full(st) || self.profile.on_box_full != "keep_farming" {
@@ -481,7 +536,12 @@ impl BotFsm {
 
         // P4: Auto buy trips (GoldBar / TDLT / LuckyGrass / PrivateTicket / Title / Charm)
         self.shop.evaluate_trigger(st, &self.profile, tdlt_minutes_in_bag(st), now_ms);
-        if let Some(st_txt) = self.shop.tick(st, &self.profile, &mut self.nav, graph, world, now_ms, &mut pkts) {
+        let shop_step = self.shop.tick(st, &self.profile, &mut self.nav, graph, world, now_ms, &mut pkts);
+        if self.shop.title_acquired_pending {
+            self.shop.title_acquired_pending = false;
+            evs.push(BotEvent::TitleAcquired("Đã kích hoạt danh hiệu Tay nhanh hơn não (+20% MM)".into()));
+        }
+        if let Some(st_txt) = shop_step {
             if crate::world::xmap_reset::should_hard_restart(&self.nav, st, now_ms) {
                 evs.push(BotEvent::StuckRestart(format!(
                     "Kẹt Xmap chuyến mua ({}) tại M{} -> mở lại phiên",
@@ -495,7 +555,7 @@ impl BotFsm {
 
         // P5: Private ticket [1825]
         if self.profile.is_private_ticket_mode() {
-            if st.is_in_private_map() {
+            if st.is_in_private_map_at(now_ms) {
                 self.ensure_pet_protect(&mut pkts);
                 self.tick_combat_and_pick(st, world, now_ms, "Farm SKH (Map riêng)", &mut pkts);
                 self.check_no_exp(st, now_ms, false, &mut pkts, &mut evs);
@@ -574,18 +634,17 @@ impl BotFsm {
             pkts.push(tx::clan_message(1, None, -1));
         }
         if self.profile.is_tdlt_mode()
+            && self.shop.active_kind != "tdlt"
             && !st.has_item_time(ICON_TDLT, now_ms)
             && (self.last_tdlt_ms == 0 || now_ms - self.last_tdlt_ms >= 4000)
         {
-            for tid in [521i16, 1523, 1524] {
-                if let Some(p) = use_bag_item_pkt(st, tid) {
-                    self.last_tdlt_ms = now_ms;
-                    pkts.push(p);
-                    break;
-                }
+            if let Some(p) = use_valid_tdlt_pkt(st) {
+                self.last_tdlt_ms = now_ms;
+                pkts.push(p);
             }
         }
         if self.profile.auto_buy_lucky
+            && self.shop.active_kind != "lucky"
             && !st.has_item_time(ICON_CLOVER, now_ms)
             && (self.last_clover_ms == 0 || now_ms - self.last_clover_ms >= 4000)
         {
@@ -595,17 +654,49 @@ impl BotFsm {
             }
         }
         if self.profile.auto_up_potential && (self.last_up_pot_ms == 0 || now_ms - self.last_up_pot_ms >= 1200) {
-            if self.profile.target_hp > 0 && st.hp_goc < self.profile.target_hp && st.potential >= 10_000 {
+            let hp_cost = 10i64 * (2 * (st.hp_goc as i64 + 1000) + 180) / 2;
+            let mp_cost = 10i64 * (2 * (st.mp_goc as i64 + 1000) + 180) / 2;
+            let sd_cost = 10i64 * (2 * (st.dam_goc as i64) + 9) / 2 * (st.exp_for_one_add.max(1) as i64);
+            if self.profile.target_hp > 0 && st.hp_goc < self.profile.target_hp && st.potential >= hp_cost {
                 self.last_up_pot_ms = now_ms;
                 pkts.push(tx::up_potential(0, 10));
-            } else if self.profile.target_ki > 0 && st.mp_goc < self.profile.target_ki && st.potential >= 10_000 {
+            } else if self.profile.target_ki > 0 && st.mp_goc < self.profile.target_ki && st.potential >= mp_cost {
                 self.last_up_pot_ms = now_ms;
                 pkts.push(tx::up_potential(1, 10));
-            } else if self.profile.target_sd > 0 && st.dam_goc < self.profile.target_sd && st.potential >= 10_000 {
+            } else if self.profile.target_sd > 0 && st.dam_goc < self.profile.target_sd && st.potential >= sd_cost {
                 self.last_up_pot_ms = now_ms;
                 pkts.push(tx::up_potential(2, 10));
             }
         }
+    }
+
+    /// 2-step drop item protocol matching `Panel.cs:9420-9435` (`cmd=-43`), 100% SKH/Star protected.
+    fn tick_drop_items(&mut self, st: &mut SessionState, world: &SharedWorld, now_ms: i64, pkts: &mut Vec<Packet>) -> bool {
+        if let Some((act, where_loc, idx)) = st.pending_drop_confirm.take() {
+            let confirm_type = if act != 0 { 2 } else { 3 };
+            self.last_drop_ms = now_ms;
+            pkts.push(tx::use_item(confirm_type, where_loc, idx, -1));
+            return true;
+        }
+        if self.profile.drop_item_ids.is_empty() || self.is_store_mode || self.is_sell_mode || !self.shop.active_kind.is_empty() {
+            return false;
+        }
+        if self.last_drop_ms > 0 && now_ms - self.last_drop_ms < 650 {
+            return false;
+        }
+        for i in (0..st.bag.len()).rev() {
+            if let Some(it) = st.bag[i].clone() {
+                if self.bag_cache.should_drop(&it, i, world, &self.profile) {
+                    self.last_drop_ms = now_ms;
+                    self.bag_cache.record_drop(&it, i);
+                    let idx = if it.index_ui >= 0 { it.index_ui } else { i as i8 };
+                    pkts.push(tx::use_item(1, 1, idx, -1));
+                    self.set_state("DROP", &format!("Vứt rác #{}", it.template_id));
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub(crate) fn record_exp_hit(&mut self, now_ms: i64) {
@@ -642,4 +733,37 @@ impl BotFsm {
 
 pub(crate) fn is_box_full(st: &SessionState) -> bool {
     !st.box_items.is_empty() && st.box_items.iter().all(|s| s.is_some())
+}
+
+/// Parse Vietnam UTC+7 date `YYYY/MM/DD HH:MM:SS` inside server SKH notice into Unix Epoch ms.
+pub(crate) fn parse_vn_deadline_ms(text: &str) -> Option<i64> {
+    let bytes = text.as_bytes();
+    if bytes.len() < 19 {
+        return None;
+    }
+    for i in 0..=bytes.len() - 19 {
+        if bytes[i + 4] == b'/' && bytes[i + 7] == b'/' && bytes[i + 10] == b' ' && bytes[i + 13] == b':' && bytes[i + 16] == b':' {
+            let s = &text[i..i + 19];
+            let y: i64 = s[0..4].parse().ok()?;
+            let mo: i64 = s[5..7].parse().ok()?;
+            let d: i64 = s[8..10].parse().ok()?;
+            let h: i64 = s[11..13].parse().ok()?;
+            let mi: i64 = s[14..16].parse().ok()?;
+            let sec: i64 = s[17..19].parse().ok()?;
+            if !(2020..=2100).contains(&y) || !(1..=12).contains(&mo) || !(1..=31).contains(&d) {
+                continue;
+            }
+            // Howard Hinnant civil-from-days inverse (UTC), then subtract 7h for UTC+7 VN time
+            let y_adj = if mo <= 2 { y - 1 } else { y };
+            let era = y_adj.div_euclid(400);
+            let yoe = y_adj - era * 400;
+            let m_adj = if mo > 2 { mo - 3 } else { mo + 9 };
+            let doy = (153 * m_adj + 2) / 5 + d - 1;
+            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+            let days = era * 146_097 + doe - 719_468;
+            let utc_sec = days * 86_400 + h * 3_600 + mi * 60 + sec - 7 * 3_600;
+            return Some(utc_sec * 1000);
+        }
+    }
+    None
 }

@@ -84,8 +84,10 @@ pub fn is_valuable_keep(it: &ItemSlot, item_type: i8, prof: &FarmProfile) -> boo
 pub struct BagAttemptCache {
     sell_fails: HashMap<String, u8>,
     store_fails: HashMap<String, u8>,
+    drop_fails: HashMap<String, u8>,
     last_sell_key: String,
     last_store_key: String,
+    last_drop_key: String,
 }
 
 impl BagAttemptCache {
@@ -95,7 +97,7 @@ impl BagAttemptCache {
     }
 
     pub fn prune(&mut self, bag: &[Option<ItemSlot>]) {
-        if self.sell_fails.is_empty() && self.store_fails.is_empty() {
+        if self.sell_fails.is_empty() && self.store_fails.is_empty() && self.drop_fails.is_empty() {
             return;
         }
         let active: HashSet<String> = bag
@@ -105,6 +107,7 @@ impl BagAttemptCache {
             .collect();
         self.sell_fails.retain(|k, _| active.contains(k));
         self.store_fails.retain(|k, _| active.contains(k));
+        self.drop_fails.retain(|k, _| active.contains(k));
     }
 
     pub fn record_sell(&mut self, it: &ItemSlot, idx: usize) {
@@ -129,6 +132,30 @@ impl BagAttemptCache {
         if !self.last_store_key.is_empty() {
             self.store_fails.insert(self.last_store_key.clone(), 99);
         }
+    }
+
+    pub fn record_drop(&mut self, it: &ItemSlot, idx: usize) {
+        let k = Self::key(it, idx);
+        self.last_drop_key = k.clone();
+        *self.drop_fails.entry(k).or_insert(0) = self.drop_fails.get(&self.last_drop_key).copied().unwrap_or(0).saturating_add(1);
+    }
+
+    pub fn mark_last_drop_rejected(&mut self) {
+        if !self.last_drop_key.is_empty() {
+            self.drop_fails.insert(self.last_drop_key.clone(), 99);
+        }
+    }
+
+    pub fn should_drop(&self, it: &ItemSlot, idx: usize, world: &SharedWorld, prof: &FarmProfile) -> bool {
+        if prof.drop_item_ids.is_empty() || !prof.drop_item_ids.contains(&(it.template_id as i32)) {
+            return false;
+        }
+        let tp = world.item_type(it.template_id);
+        if tp == 99 || is_valuable_keep(it, tp, prof) {
+            return false;
+        }
+        let k = Self::key(it, idx);
+        self.drop_fails.get(&k).copied().unwrap_or(0) < 2
     }
 
     pub fn should_store(&self, it: &ItemSlot, idx: usize, world: &SharedWorld, prof: &FarmProfile) -> bool {

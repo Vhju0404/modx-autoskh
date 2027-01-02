@@ -18,7 +18,9 @@ fn tile_at_grid(grid: &MapGrid, types: &[i32], gx: i32, gy: i32) -> i32 {
 }
 
 fn is_walkable_top_cell(grid: &MapGrid, types: &[i32], gx: i32, gy: i32) -> bool {
-    if gy <= 0 || gy >= grid.tmh as i32 {
+    // Exclude bottom rim (`gy >= tmh - 1`) because TeaMobi cliff maps (M19/M20) carry underground
+    // T_TOP bit on bottom border cells (`0x200e`/`0xe`).
+    if gy <= 0 || gy >= grid.tmh as i32 - 1 {
         return false;
     }
     let here = tile_at_grid(grid, types, gx, gy);

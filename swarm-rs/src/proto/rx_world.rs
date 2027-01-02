@@ -131,6 +131,29 @@ pub fn handle_sub_command(
             st.bag = read_item_array(rd)?;
             st.box_items = read_item_array(rd)?;
             recount_potions(st, world);
+            // Decode tail matching Controller.cs:5601-5627 to capture GameScr.isNewMember (Mầm SKH / Vé map riêng).
+            if let Ok(n_head) = rd.read_i16() {
+                let mut ok_tail = n_head >= 0 && n_head <= 4096;
+                if ok_tail {
+                    for _ in 0..n_head {
+                        if rd.read_i16().is_err() || rd.read_i16().is_err() {
+                            ok_tail = false;
+                            break;
+                        }
+                    }
+                }
+                if ok_tail
+                    && rd.read_i16().is_ok()
+                    && rd.read_i16().is_ok()
+                    && rd.read_i16().is_ok()
+                    && rd.read_i8().is_ok()
+                    && rd.read_i32().is_ok()
+                {
+                    if let Ok(is_new) = rd.read_i8() {
+                        st.is_new_member = is_new == 1;
+                    }
+                }
+            }
             replies.push(tx::update_caption(st.gender));
         }
         1 => {

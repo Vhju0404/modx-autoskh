@@ -99,7 +99,7 @@ async fn main() {
     }
 
     if mode == "help" {
-        println!("nro-swarm v2.6 (Rust Win32 IOCP Multi-Session Engine — Auto SKH, Win2012R2+)");
+        println!("nro-swarm v2.7 (Rust Win32 IOCP Multi-Session Engine — Auto SKH, Win2012R2+)");
         println!("  --daemon     --assets <res_dir> (Go QLTK STDIN/STDOUT NDJSON daemon)");
         println!("  --selftest   Run offline SKH/XMap/Proxy self-test");
         println!("  --test-login --accounts <file> --server sv6 --count 1 --proxy-file <file>");
@@ -178,6 +178,9 @@ async fn main() {
             override_map_id: None,
             override_zone_mode: "empty".into(),
             override_zone_id: 0,
+            coord_x: 0,
+            coord_y: 0,
+            title_expiry_ms: 0,
             farm_max_secs: if is_farm { farm_secs } else { 0 },
         };
         if idx == 1 {

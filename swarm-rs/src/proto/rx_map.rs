@@ -31,6 +31,8 @@ pub fn handle_map_info(
     st.mobs.clear();
     st.npcs.clear();
     st.waypoints.clear();
+    st.recent_attacked_mobs.clear();
+    st.respawned_mob_ids.clear();
 
     let map_id = rd.read_u8()? as u16;
     let _planet_id = rd.read_i8()?;
@@ -270,7 +272,10 @@ pub fn parse_load_point(rd: &mut Reader<'_>, st: &mut SessionState) -> io::Resul
     }
     let _crit_full = rd.read_i8()?;
     st.potential = rd.read_i64()?;
-    let _exp1 = rd.read_i16()?;
+    let exp1 = rd.read_i16()?;
+    if exp1 > 0 {
+        st.exp_for_one_add = exp1;
+    }
     st.def_goc = rd.read_i32()?;
     st.crit_goc = rd.read_i8()?;
     Ok(())
@@ -383,12 +388,19 @@ pub fn handle_mob_packet(
                     st.last_1hp_mob_id = Some(mid);
                     st.last_1hp_at_ms = now_ms;
                 }
-                let ours = st.last_attack_sent_ms > 0
-                    && now_ms - st.last_attack_sent_ms <= 800
-                    && (st.last_attack_mob_ids.contains(&mid)
-                        || (st.last_attack_mob_ids.is_empty() && st.count_other_players() == 0));
+                let recent_mob = st
+                    .recent_attacked_mobs
+                    .get(&mid)
+                    .map(|&t| now_ms - t <= 1_200)
+                    .unwrap_or(false);
+                let ours = recent_mob
+                    || (st.last_attack_sent_ms > 0
+                        && now_ms - st.last_attack_sent_ms <= 1_200
+                        && (st.last_attack_mob_ids.contains(&mid)
+                            || (st.last_attack_mob_ids.is_empty() && st.count_other_players() == 0)));
                 if ours {
                     st.last_hit_confirm_ms = now_ms;
+                    st.hit_confirm_count = st.hit_confirm_count.saturating_add(1);
                 }
             }
         }
@@ -404,14 +416,21 @@ pub fn handle_mob_packet(
                 (0, 0, idx as u8, false)
             };
             if was_alive {
-                let ours = st.last_attack_sent_ms > 0
-                    && now_ms - st.last_attack_sent_ms <= 800
-                    && (st.last_attack_mob_ids.contains(&mob_id)
-                        || (st.last_attack_mob_ids.is_empty()
-                            && (st.count_other_players() == 0
-                                || ((mx - st.cx).abs() <= 240 && (my - st.cy).abs() <= 180))));
+                let recent_mob = st
+                    .recent_attacked_mobs
+                    .get(&mob_id)
+                    .map(|&t| now_ms - t <= 1_200)
+                    .unwrap_or(false);
+                let ours = recent_mob
+                    || (st.last_attack_sent_ms > 0
+                        && now_ms - st.last_attack_sent_ms <= 1_200
+                        && (st.last_attack_mob_ids.contains(&mob_id)
+                            || (st.last_attack_mob_ids.is_empty()
+                                && (st.count_other_players() == 0
+                                    || ((mx - st.cx).abs() <= 240 && (my - st.cy).abs() <= 180)))));
                 if ours {
                     st.last_hit_confirm_ms = now_ms;
+                    st.hit_confirm_count = st.hit_confirm_count.saturating_add(1);
                     st.mobs_killed = st.mobs_killed.saturating_add(1);
                 }
             }
@@ -456,12 +475,19 @@ pub fn handle_mob_packet(
                 (0, 0, idx as u8, false)
             };
             if active {
-                let ours = st.last_attack_sent_ms > 0
-                    && now_ms - st.last_attack_sent_ms <= 800
-                    && (st.last_attack_mob_ids.contains(&mob_id)
-                        || (st.last_attack_mob_ids.is_empty() && st.count_other_players() == 0));
+                let recent_mob = st
+                    .recent_attacked_mobs
+                    .get(&mob_id)
+                    .map(|&t| now_ms - t <= 1_200)
+                    .unwrap_or(false);
+                let ours = recent_mob
+                    || (st.last_attack_sent_ms > 0
+                        && now_ms - st.last_attack_sent_ms <= 1_200
+                        && (st.last_attack_mob_ids.contains(&mob_id)
+                            || (st.last_attack_mob_ids.is_empty() && st.count_other_players() == 0)));
                 if ours {
                     st.last_hit_confirm_ms = now_ms;
+                    st.hit_confirm_count = st.hit_confirm_count.saturating_add(1);
                     st.mobs_killed = st.mobs_killed.saturating_add(1);
                 }
                 if rd.remaining() >= 8 {
@@ -501,6 +527,10 @@ pub fn handle_mob_packet(
                 m.max_hp = hp;
                 m.status = 5;
                 m.is_die = false;
+                let mid = m.mob_id;
+                if !st.respawned_mob_ids.contains(&mid) && st.respawned_mob_ids.len() < 64 {
+                    st.respawned_mob_ids.push(mid);
+                }
             }
         }
         -11 => {

@@ -52,6 +52,8 @@ pub struct SkhBridgeConfig {
     pub override_map_id: Option<u16>,
     pub override_zone_mode: String,
     pub override_zone_id: i8,
+    pub coord_x: i16,
+    pub coord_y: i16,
     pub title_expiry_ms: i64,
     pub profile: FarmProfile,
 }
@@ -125,6 +127,8 @@ impl SkhBridge {
             cfg.override_zone_mode.clone()
         };
         fsm.override_zone_id = cfg.override_zone_id;
+        fsm.coord_x = cfg.coord_x;
+        fsm.coord_y = cfg.coord_y;
         if cfg.title_expiry_ms > 0 {
             fsm.shop.title_expiry_ms = cfg.title_expiry_ms;
         }
@@ -335,6 +339,9 @@ impl SkhBridge {
                     self.no_attack_anim = self.fsm.profile.fast_attack_no_anim || self.fsm.is_using_tdlt(&self.st, now_ms);
                     apply_skh_visuals(&self.fsm.profile, self.black_screen, self.grid_override, self.no_attack_anim);
                 }
+                "toggle_horizontal_inventory" => {
+                    self.fsm.profile.horizontal_inventory = !self.fsm.profile.horizontal_inventory;
+                }
                 "set_privacy" => {
                     if let Some(on) = cmd.data.get("enabled").and_then(|v| v.as_bool()) {
                         self.mask_credentials = on;
@@ -500,6 +507,11 @@ impl SkhBridge {
                         }
                         BotEvent::MaintNotice(m) => {
                             if let Some(ref h) = self.hub { h.send_event("maint_notice", &m); }
+                        }
+                        BotEvent::MaintCountdown(rem_secs, m) => {
+                            if let Some(ref h) = self.hub {
+                                h.send_event("maint_countdown", &format!("{}|{}", rem_secs, m));
+                            }
                         }
                         BotEvent::ServerMaintenance(m) => {
                             if let Some(ref h) = self.hub { h.send_event("server_maintenance", &m); }

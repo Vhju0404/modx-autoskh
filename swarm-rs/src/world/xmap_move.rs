@@ -266,6 +266,21 @@ pub fn move_toward(
     last_move_ms: &mut i64,
     out: &mut Vec<Packet>,
 ) -> bool {
+    move_toward_ex(st, dst_x, dst_y, max_step, 140, exact, now_ms, last_move_ms, out)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn move_toward_ex(
+    st: &mut SessionState,
+    dst_x: i16,
+    dst_y: i16,
+    max_step: i16,
+    min_gap_base_ms: i64,
+    exact: bool,
+    now_ms: i64,
+    last_move_ms: &mut i64,
+    out: &mut Vec<Packet>,
+) -> bool {
     let dist = (dst_x - st.cx).abs() + (dst_y - st.cy).abs();
     if dist <= if exact { 4 } else { 36 } {
         return true;
@@ -287,13 +302,13 @@ pub fn move_toward(
         .unwrap_or(dst_y);
     let climbing_air = !air && ((cur_on_air && dst_y <= st.cy) || (dst_y < st.cy - 18 && dst_y < dst_floor_y - 18));
     let min_gap = if climbing_air {
-        AIR_GLIDE_GAP_MS
+        AIR_GLIDE_GAP_MS.max(min_gap_base_ms)
     } else if st.reset_point_count >= 2 {
-        210
+        210.max(min_gap_base_ms)
     } else {
-        140
+        min_gap_base_ms.max(90)
     };
-    if now_ms - *last_move_ms < min_gap {
+    if *last_move_ms > 0 && now_ms - *last_move_ms < min_gap {
         return false;
     }
     *last_move_ms = now_ms;

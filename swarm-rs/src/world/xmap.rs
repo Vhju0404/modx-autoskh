@@ -9,8 +9,8 @@ use crate::world::graph::{route_cost, EdgeKind, MapGraph, PortalSide, RouteEdge}
 use crate::world::shared::{is_air_map, is_offline_map, SharedWorld};
 pub use crate::world::xmap_move::{
     compute_portal_target, instant_blink_to, is_at_drop_threshold, is_inside_wp,
-    is_reset_point_settling, is_tdlt_blink_paused, move_toward, step_tdlt_blink, teleport_to,
-    teleport_to_capped,
+    is_reset_point_settling, is_tdlt_blink_paused, move_toward, move_toward_ex, step_tdlt_blink,
+    teleport_to, teleport_to_capped,
 };
 
 const MISSING_NPC_FAST_FAIL_MS: i64 = 950;

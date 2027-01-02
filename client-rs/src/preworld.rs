@@ -7,6 +7,7 @@ use nro_game::gen::{
     mResources, mScreen, Controller, GameCanvas, LoginScr, ServerListScreen, Service, SplashScr,
 };
 use nro_game::platform::{send_raw_packet, GameConfig, ModConfig, ModHost, Session_ME};
+use nro_swarm::bot::maint::parse_maintenance_remaining_secs;
 use nro_swarm::proto::tx;
 use nro_swarm::state::ScreenPhase;
 use nro_swarm::text::{
@@ -65,6 +66,20 @@ impl SkhBridge {
                 self.close_main_session();
                 return;
             }
+            if let Some(rem_secs) = parse_maintenance_remaining_secs(&notice) {
+                if rem_secs == 0 {
+                    self.fsm.set_state("LOGIN", &notice);
+                    if let Some(ref h) = self.hub {
+                        h.send_event("server_maintenance", &notice);
+                    }
+                    self.quit_requested = true;
+                    return;
+                }
+                if let Some(ref h) = self.hub {
+                    h.send_event("maint_countdown", &format!("{}|{}", rem_secs, notice));
+                }
+                continue;
+            }
             match classify_create_char_dialog(&notice) {
                 CreateCharDialogAction::FatalAuth => {
                     self.fsm.set_state("ERROR", &notice);
@@ -120,7 +135,8 @@ impl SkhBridge {
             Service::finishUpdate_a0(&Service::gI());
         }
 
-        let has_auto = !self.cfg.username.is_empty() && !self.cfg.password.is_empty();
+        let has_auto = !self.cfg.username.is_empty()
+            && (!self.cfg.password.is_empty() || tx::is_guest_username(&self.cfg.username));
         if self.connect_io && has_auto && self.fsm.fsm_state != "ERROR" {
             ModConfig::set_OverrideLoginTimer(true);
             ServerListScreen::set_isAutoConect(false);

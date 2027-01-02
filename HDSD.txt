@@ -1,22 +1,32 @@
-﻿MOD X · H TEAM — HƯỚNG DẪN SỬ DỤNG AUTO UP SKH v2.6.1 (Thuần Rust + Win Server 2012 R2)
-======================================================================================
+﻿MOD X · H TEAM — HƯỚNG DẪN SỬ DỤNG AUTO UP SET KÍCH HOẠT (SKH) v2.7.0
+======================================================================
 
-1. Giải nén toàn bộ tệp ZIP ra một thư mục riêng (ví dụ: C:\ModX_AutoSKH\), KHÔNG chạy trực tiếp bên trong WinRAR.
-2. Mở ModX_HTeam_AutoSKH.exe — bảng điều khiển QLTK tự mở tại địa chỉ http://127.0.0.1:20269.
-   - Hỗ trợ trực tiếp từ Windows Server 2012 R2, Windows 7/8/10 đến Windows 11 (đã nhúng sẵn chứng chỉ Root CA cho HTTPS).
-   - Trên VPS Windows Server 2012 R2, vui lòng mở giao diện bằng Chrome, Firefox, Cốc Cốc hoặc Edge (không dùng IE 11).
-3. Thêm tài khoản, chọn Profile Farm (TDLT / Đánh thường / Up Đệ / Vé Map Riêng), gắn Proxy và API Key Captcha (antibug.online).
-4. Bấm [Bật Auto Xoay Vòng] hoặc [Chạy] rồi chọn:
-   - [1] Chạy hiện tab (Client thuần Rust 30 FPS, 0 .NET, 0 Unity — nhẹ và mượt).
-         Phím tắt nhanh: F2 ẩn/hiện HUD · F3 tạm dừng/chơi tay · F4 màn đen/Eco · F5 bảng khu · F6 cất rương · F7 bán rác.
-         Lệnh chat nhanh: /k5 đổi khu · /go1 Xmap · /store cất rương · /sell bán rác · /td xem tọa độ.
-   - [2] Chạy ẩn tab (Rust IOCP Multi-Session, ~1 MB/acc, 0 cửa sổ, 0% GPU — tối ưu cày dàn 100–500 acc).
-5. Khi đang treo ẩn tab, có thể bấm biểu tượng [Mắt] trên dòng tài khoản bất kỳ để mở cửa sổ cầm tay ngay lập tức.
+1. CÀI ĐẶT NHANH
+   - Giải nén toàn bộ file ZIP ra một thư mục riêng (ví dụ: C:\ModX_AutoSKH\).
+   - Không chạy trực tiếp bên trong WinRAR hoặc 7-Zip.
+   - Mở file ModX_HTeam_AutoSKH.exe (chạy trực tiếp từ Windows Server 2012 R2 đến Windows 11, không cần cài trình duyệt).
 
-Điểm mới nổi bật v2.6.1:
-- Vá triệt để kẹt Map 25 / tàu vũ trụ / Xmap (giải mã đủ tile địa hình, chờ tàu 0 ngọc, bay tắt Capsule, chống tụt đất, tự reset Xmap 2 tầng).
-- Nâng cấp nhịp đánh AIMD AutoPacer (nhịp mượt 25–40ms), đánh đa mục tiêu, blink TĐLT quái bay + giữ độ cao AirHoverKeep, chống bỏ sót quái 1 máu và nhặt đồ 2-tick chuẩn.
-- Vá chọn gói bùa 1h/8h/1m, tiếp cận Santa an toàn, bán rác đúng NPC cửa hàng, sửa hiển thị quái/nhân vật và bật đóng băng quái (freeze_mobs).
+2. CÁCH SỬ DỤNG CƠ BẢN
+   - Tab Tài khoản (Ctrl+1): Bấm '+ Nhập Acc' để dán danh sách (tk|mk|sv), chuột phải để chạy Ẩn / Hiện hoặc bấm '▶ Chạy Ẩn (Swarm)' để chạy xoay vòng.
+   - Tab Cấu hình Farm (Ctrl+2): Chọn sẵn Profile TDLT, Đánh Thường (Free Ngọc), Up Đệ Tử, Map Riêng (Vé 1823/1825) hoặc VPS Siêu Nhẹ.
+   - Tab Kho SKH & Set (Ctrl+3): Theo dõi tổng đồ SKH, đồ Sao và 14 bộ Set Kích Hoạt theo từng tài khoản.
+   - Tab Kho Proxy (Ctrl+4): Dán danh sách Proxy HTTP / SOCKS5 và kiểm tra sống/chết trực tiếp qua cổng game.
+   - Tab Cài đặt VPS (Ctrl+5): Thiết lập số luồng, lịch ca VN, Bảo trì thông minh, Captcha AI (antibug.online) và Telegram.
 
-Cổng tải chính thức: https://antibug.online
-Zalo Admin hỗ trợ & tư vấn Proxy: 0961.916.167 (https://zalo.me/84961916167)
+3. TÍNH NĂNG MỚI NỔI BẬT Ở BẢN v2.7.0
+   - Bảo trì thông minh đa máy chủ (kiểu Mod PC): Tự bắt đếm ngược bảo trì, thoát sớm trước N phút theo từng server (SV7 bảo trì không ảnh hưởng Super 3), nhớ đúng các acc đang chạy, hỗ trợ 'Đăng nhập khi bảo trì', tự dò gói -27 Fresh DNS mỗi 20 giây để vào lại tự động và có nút '[▶ Vào lại ngay]'.
+   - Lõi đánh quái v2.6.4 + Fresh DNS (1.1.1.1 / 8.8.8.8 UDP:53 + KeepAlive 15s/5s): Đánh mượt cả Đánh Thường (Không TĐLT, chống kick Lỗi đa mục tiêu) lẫn Có TĐLT, chống KS bám quái gần, gỡ né 0ms khi quái hồi sinh và cầu dao chống kẹt 0 dame.
+   - Tự động cập nhật 1 click (update.exe thuần Rust Win32): Bấm nút '⬆ Cập nhật' ở góc phải trên cùng QLTK (hoặc chạy trực tiếp update.exe) để lên bản mới nhất — bảo toàn 100% thư mục data/.
+
+4. PHÍM TẮT KHI MỞ CỬA SỔ GAME HIỆN (nro-client.exe)
+   - F2: Ẩn/hiện bảng thông số HUD
+   - F3: Tạm dừng Auto để cầm tay / Bật lại Auto
+   - F4: Bật/tắt Màn đen siêu nhẹ VPS
+   - F5: Mở nhanh bảng đổi khu
+   - F6: Về nhà cất đồ SKH ngay
+   - F7: Đi bán đồ rác ngay
+
+5. HỖ TRỢ & CỘNG ĐỒNG
+   - Cổng tải chính thức: https://antibug.online
+   - Zalo Admin hỗ trợ cài đặt & Proxy: 0961.916.167 (https://zalo.me/84961916167)
+   - Nhóm Zalo báo rơi SKH: https://zalo.me/g/ihzv8dibfgdh1zb3z2mj

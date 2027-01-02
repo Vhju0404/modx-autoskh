@@ -151,7 +151,7 @@ pub fn can_tdlt_stand_still_for_mob(
     range_x: i16,
     range_y: i16,
 ) -> bool {
-    if !tdlt_on || tele_to_mob_tdlt || mob_template_id == 0 || same_mob_miss_count >= 3 {
+    if !tdlt_on || tele_to_mob_tdlt || mob_template_id == 0 || same_mob_miss_count >= 2 {
         return false;
     }
     if is_fly && (dx > range_x || dy > compute_effective_vertical_range(range_y, true)) {
@@ -252,15 +252,15 @@ pub fn pick_attack_skill(
     let mut best_ready: Option<(i32, SkillMeta)> = None;
     let mut punch_ready: Option<SkillMeta> = None;
 
-    let mut consider = |sk: &SkillMeta| {
+    let mut consider = |sk: &SkillMeta| -> bool {
         if !is_offensive_skill(sk) {
-            return;
+            return false;
         }
         if range_ref.is_none() {
             range_ref = Some(sk.clone());
         }
         if !is_skill_ready_with_pacer(st, sk, pace, pacer, now_ms) {
-            return;
+            return true;
         }
         if is_punch_skill(sk.template_id) && punch_ready.is_none() {
             punch_ready = Some(sk.clone());
@@ -275,12 +275,24 @@ pub fn pick_attack_skill(
         if best_ready.as_ref().map(|(bs, _)| score > *bs).unwrap_or(true) {
             best_ready = Some((score, sk.clone()));
         }
+        true
     };
 
     if mode == "slots" && !prof.attack_skill_slots.is_empty() {
+        let mut found_slot_off = false;
         for &slot_1 in &prof.attack_skill_slots {
             if slot_1 >= 1 {
                 if let Some(&sk) = learned.get((slot_1 - 1) as usize) {
+                    if consider(sk) {
+                        found_slot_off = true;
+                    }
+                }
+            }
+        }
+        // Fallback to basic punch if selected slot(s) are empty, non-offensive, or unlearned (prevents combat freeze)
+        if !found_slot_off {
+            for &tpl in &PUNCH_PRIORITY {
+                if let Some(&sk) = learned.iter().find(|s| s.template_id == tpl) {
                     consider(sk);
                 }
             }
@@ -378,7 +390,19 @@ pub fn pick_best_mob<'a>(
         return in_range;
     }
 
-    // Phase 2: nearest dense cluster / injured finish
+    // Phase 2: Anti-KS v2.6.4 nearest live target (never skip a close live mob to chase a far cluster!)
+    let has_rival = st.has_other_rival_unit();
+    let has_close_alive = mobs.iter().any(|m| {
+        let (mx, my) = mob_anchor(m);
+        (st.cx - mx).abs() + (st.cy - my).abs() <= 220
+    });
+    let cluster_w: i64 = if !tdlt_instant_blink || has_rival {
+        20
+    } else if has_close_alive {
+        60
+    } else {
+        140
+    };
     mobs.iter().copied().max_by_key(|m| {
         let (mx, my) = mob_anchor(m);
         let dist = (st.cx - mx).abs() as i64 + (st.cy - my).abs() as i64;
@@ -390,19 +414,17 @@ pub fn pick_best_mob<'a>(
         } else {
             0
         };
-        if tdlt_instant_blink {
-            cluster * 320 + hp_bonus - dist
-        } else {
-            cluster * 90 + hp_bonus - dist
-        }
+        cluster * cluster_w + hp_bonus - dist
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn fire_fast_attack(
     st: &mut SessionState,
     sk: Option<&SkillMeta>,
     primary: &MobState,
     valid_mobs: &[&MobState],
+    tdlt_active: bool,
     tdlt_wide: bool,
     now_ms: i64,
     out_pkts: &mut Vec<Packet>,
@@ -436,7 +458,12 @@ pub fn fire_fast_attack(
             return;
         }
 
-        let max_targets = sk.max_fight.clamp(1, 8) as usize;
+        // Luật 17: Không bật TĐLT chỉ gửi đúng 1 mục tiêu trong cmd 54 (chặn kick "Lỗi đa mục tiêu").
+        let max_targets = if tdlt_active && sk.max_fight > 1 {
+            sk.max_fight.clamp(1, 8) as usize
+        } else {
+            1
+        };
         let (rx, ry) = effective_skill_range(Some(sk));
         let mut ids = Vec::with_capacity(max_targets);
         ids.push(primary.mob_id);
@@ -449,11 +476,17 @@ pub fn fire_fast_attack(
                     continue;
                 }
                 let (mx, my) = mob_anchor(m);
-                if !tdlt_wide && ((mx - st.cx).abs() > rx + 8 || (my - st.cy).abs() > ry + 6) {
+                if !tdlt_wide && ((mx - st.cx).abs() > rx || (my - st.cy).abs() > ry) {
                     continue;
                 }
                 ids.push(m.mob_id);
             }
+        }
+        for &mid in &ids {
+            st.recent_attacked_mobs.insert(mid, now_ms);
+        }
+        if st.recent_attacked_mobs.len() > 32 {
+            st.recent_attacked_mobs.retain(|_, &mut t| now_ms - t <= 1_500);
         }
         st.last_attack_mob_ids = ids.clone();
         out_pkts.push(tx::attack_mobs(&ids, st.cdir));
@@ -461,6 +494,7 @@ pub fn fire_fast_attack(
     }
 
     st.last_attack_sent_ms = now_ms;
+    st.recent_attacked_mobs.insert(primary.mob_id, now_ms);
     st.last_attack_mob_ids = vec![primary.mob_id];
     st.total_hits = st.total_hits.saturating_add(1);
     out_pkts.push(tx::attack_mob(primary.mob_id, st.cdir));

@@ -1,6 +1,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use crate::world::shared::MapGrid;
+
+pub fn wall_now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenPhase {
@@ -226,6 +234,7 @@ pub struct SessionState {
     pub dam_goc: i32,
     pub def_goc: i32,
     pub crit_goc: i8,
+    pub exp_for_one_add: i16,
     pub xu: i64,
     pub luong: i32,
     pub luong_khoa: i32,
@@ -266,6 +275,8 @@ pub struct SessionState {
     pub popup_text: Option<(i16, String)>,
     pub last_opened_npc_id: i16,
     pub shop_open: bool,
+    pub shop_type: i8,
+    pub shop_npc_id: i16,
     pub shop_items: Vec<ShopItemEntry>,
     pub item_times: HashMap<i16, i64>,
     pub is_new_member: bool,
@@ -299,7 +310,10 @@ pub struct SessionState {
     pub last_power_seen: i64,
     pub last_attack_sent_ms: i64,
     pub last_attack_mob_ids: Vec<u8>,
+    pub recent_attacked_mobs: HashMap<u8, i64>,
+    pub respawned_mob_ids: Vec<u8>,
     pub last_hit_confirm_ms: i64,
+    pub hit_confirm_count: u64,
     pub last_1hp_mob_id: Option<u8>,
     pub last_1hp_at_ms: i64,
     pub login_retry_after_ms: i64,
@@ -347,6 +361,7 @@ impl Default for SessionState {
             dam_goc: 0,
             def_goc: 0,
             crit_goc: 0,
+            exp_for_one_add: 100,
             xu: 0,
             luong: 0,
             luong_khoa: 0,
@@ -381,6 +396,8 @@ impl Default for SessionState {
             popup_text: None,
             last_opened_npc_id: -1,
             shop_open: false,
+            shop_type: -1,
+            shop_npc_id: -1,
             shop_items: Vec::new(),
             item_times: HashMap::new(),
             is_new_member: false,
@@ -412,7 +429,10 @@ impl Default for SessionState {
             last_power_seen: 0,
             last_attack_sent_ms: 0,
             last_attack_mob_ids: Vec::new(),
+            recent_attacked_mobs: HashMap::new(),
+            respawned_mob_ids: Vec::new(),
             last_hit_confirm_ms: 0,
+            hit_confirm_count: 0,
             last_1hp_mob_id: None,
             last_1hp_at_ms: 0,
             login_retry_after_ms: 0,
@@ -487,12 +507,39 @@ impl SessionState {
             .count()
     }
 
+    /// True if any other live player or another player's pet (`char_id != my_id && char_id != -my_id`) is in the zone.
+    pub fn has_other_rival_unit(&self) -> bool {
+        self.others.iter().any(|c| {
+            !c.is_die
+                && c.char_id != self.char_id
+                && (self.char_id <= 0 || c.char_id != -self.char_id)
+                && (c.char_id > 0
+                    || c.name.starts_with('$')
+                    || c.name.starts_with('#')
+                    || c.char_id < -100)
+        })
+    }
+
     pub fn has_item_time(&self, icon_id: i16, now_ms: i64) -> bool {
         self.item_times.get(&icon_id).map(|&exp| exp > now_ms).unwrap_or(false)
     }
 
     pub fn is_in_private_map(&self) -> bool {
         matches!(self.map_id, 3 | 11 | 17) && self.waypoints.is_empty()
+    }
+
+    pub fn is_in_private_map_at(&self, now_ms: i64) -> bool {
+        (matches!(self.map_id, 3 | 11 | 17)
+            || self.has_item_time(crate::bot::filter::ICON_PRIVATE_TICKET, now_ms))
+            && self.waypoints.is_empty()
+    }
+
+    pub fn close_shop(&mut self) {
+        self.shop_open = false;
+        self.shop_type = -1;
+        self.shop_npc_id = -1;
+        self.shop_items.clear();
+        self.menu = None;
     }
 
     pub fn is_tdlt_active(&self, now_ms: i64) -> bool {

@@ -11,16 +11,17 @@ use crate::bot::combat_helper::{
 };
 use crate::bot::fsm::{is_box_full, BotEvent, BotFsm};
 use crate::bot::shop::use_bag_item_pkt;
-use crate::bot::tuner::{are_all_targets_dead, ShotOutcome};
+use crate::bot::tuner::ShotOutcome;
 use crate::proto::codec::Packet;
 use crate::proto::tx;
 use crate::state::{MobState, SessionState};
 use crate::text::fold_vi;
 use crate::world::graph::MapGraph;
 use crate::world::shared::SharedWorld;
-use crate::world::xmap::{move_toward, step_tdlt_blink};
+use crate::world::xmap::{move_toward, move_toward_ex, step_tdlt_blink};
 
 const SHOP_SELL_NPC_IDS: [i8; 4] = [16, 7, 8, 9]; // Uron, Bunma, Dende, Appule (never Spaceship 10/11/12!)
+const MOB_BLACKLIST_MS: i64 = 3_500;
 
 impl BotFsm {
     pub(crate) fn tick_store_home(
@@ -40,7 +41,7 @@ impl BotFsm {
             self.store_cd_until = now_ms + 120_000;
             return;
         }
-        if st.is_in_private_map() {
+        if st.is_in_private_map_at(now_ms) {
             if self.last_ticket_ms == 0 || now_ms - self.last_ticket_ms >= 3000 {
                 self.last_ticket_ms = now_ms;
                 if let Some(p) = use_bag_item_pkt(st, 1825) {
@@ -141,10 +142,11 @@ impl BotFsm {
         }
         if now_ms - self.sell_start_ms > 75_000 {
             self.is_sell_mode = false;
+            st.close_shop();
             self.sell_cd_until = now_ms + 120_000;
             return;
         }
-        if st.is_in_private_map() {
+        if st.is_in_private_map_at(now_ms) {
             if self.last_ticket_ms == 0 || now_ms - self.last_ticket_ms >= 3000 {
                 self.last_ticket_ms = now_ms;
                 if let Some(p) = use_bag_item_pkt(st, 1825) {
@@ -160,6 +162,12 @@ impl BotFsm {
             self.drive_nav_to(sell_map, "SELL", &lbl, st, graph, world, now_ms, pkts, evs);
             return;
         }
+        if let Some((stype, sid)) = st.pending_sale_confirm.take() {
+            self.last_bag_op_ms = now_ms;
+            pkts.push(tx::sale_item(1, stype, sid));
+            self.set_state("SELL", &format!("Xác nhận bán #{}", sid));
+            return;
+        }
         if st.shop_open {
             if now_ms - self.last_bag_op_ms < 650 {
                 return;
@@ -171,14 +179,13 @@ impl BotFsm {
                         self.bag_cache.record_sell(&it, i);
                         let idx = if it.index_ui >= 0 { it.index_ui as i16 } else { i as i16 };
                         pkts.push(tx::sale_item(0, 1, idx));
-                        pkts.push(tx::sale_item(1, 1, idx));
                         self.set_state("SELL", &format!("Bán rác #{}", it.template_id));
                         return;
                     }
                 }
             }
             self.is_sell_mode = false;
-            st.shop_open = false;
+            st.close_shop();
             self.set_state("TRAVEL", "Đã bán sạch rác");
             return;
         }
@@ -223,14 +230,19 @@ impl BotFsm {
         if is_safe_town_or_npc_map(st.map_id) {
             return false;
         }
-        if self.waiting_zone_cb && st.zones_updated_ms >= self.last_zone_ask_ms && !st.zones.is_empty() {
-            self.waiting_zone_cb = false;
-            if let Some(best) = self.pick_best_empty_zone(st, now_ms) {
-                self.last_zone_req_ms = now_ms;
-                self.last_exp_ms = now_ms;
-                pkts.push(tx::request_change_zone(best));
-                self.set_state("ZONE", &format!("Đổi sang khu vắng K{}", best));
-                return true;
+        if self.waiting_zone_cb {
+            if st.zones_updated_ms >= self.last_zone_ask_ms && !st.zones.is_empty() {
+                self.waiting_zone_cb = false;
+                if let Some(best) = self.pick_best_empty_zone(st, now_ms) {
+                    self.last_zone_req_ms = now_ms;
+                    self.last_exp_ms = now_ms;
+                    pkts.push(tx::request_change_zone(best));
+                    self.set_state("ZONE", &format!("Đổi sang khu vắng K{}", best));
+                    return true;
+                }
+                self.has_switched_no_exp = false;
+            } else if now_ms - self.last_zone_ask_ms >= 8_000 {
+                self.waiting_zone_cb = false;
             }
         }
         if let Some(req) = self.pending_zone_switch.take() {
@@ -240,7 +252,7 @@ impl BotFsm {
                 self.set_state("ZONE", &format!("Đổi sang K{}", req));
                 return true;
             }
-            self.ask_zone_list(st, now_ms, pkts, "Quét khu vắng...");
+            self.ask_zone_list_inner(st, now_ms, pkts, "Quét khu vắng...", true);
             return true;
         }
         let is_fixed = self.override_zone_mode == "fixed"
@@ -283,7 +295,46 @@ impl BotFsm {
     ) {
         self.set_state("FARM", note);
 
-        // Expire stale mob blacklist entries
+        // Reconcile 16-slot FIFO AutoPacer against server-authoritative `hit_confirm_count`
+        let auto_mode = self.profile.attack_pace_mode.eq_ignore_ascii_case("auto");
+        let in_warmup = st.map_entered_ms > 0 && now_ms - st.map_entered_ms < 2_500;
+        let recent_rp = st.last_reset_point_ms > 0 && now_ms - st.last_reset_point_ms < 1_500;
+        let synced = self.pacer.sync_confirmations(
+            now_ms,
+            st.hit_confirm_count,
+            st.last_hit_confirm_ms,
+            &st.mobs,
+            auto_mode,
+            in_warmup || recent_rp,
+        );
+        for oc in synced {
+            match oc {
+                ShotOutcome::Confirmed => {
+                    self.same_mob_miss_count = 0;
+                    self.consecutive_zero_hit_mobs = 0;
+                    self.record_exp_hit(now_ms);
+                }
+                ShotOutcome::Corpse => {
+                    self.same_mob_miss_count = 0;
+                }
+                ShotOutcome::Unack => {
+                    if self.last_hit_mob_id.is_some() {
+                        self.same_mob_miss_count = self.same_mob_miss_count.saturating_add(1);
+                    }
+                }
+            }
+        }
+
+        // Zero-hit circuit breaker: pause 3.5s after 3 consecutive 0-hit mobs (prevents bay-không-đánh lockouts)
+        if self.combat_backoff_until_ms > 0 && now_ms < self.combat_backoff_until_ms {
+            self.set_state("FARM", "Tạm nghỉ 3.5s (chống kẹt 0 dame)");
+            return;
+        }
+
+        // Clear mob blacklist immediately (`0ms`) when server respawns a mob (`cmd=-13`)
+        for mid in st.respawned_mob_ids.drain(..) {
+            self.mob_blacklist.remove(&mid);
+        }
         if !self.mob_blacklist.is_empty() {
             self.mob_blacklist.retain(|_, &mut until| until > now_ms);
         }
@@ -310,17 +361,23 @@ impl BotFsm {
             return;
         }
 
-        // Pet mode: wiggle gently so pet keeps attacking
+        // Pet mode: move to fixed (coord_x, coord_y) if set; wake lazy pet on complaint; otherwise wiggle
         if self.profile.is_pet_mode() {
-            if self.profile.pet_wiggle && (self.last_wiggle_ms == 0 || now_ms - self.last_wiggle_ms >= 2800) {
-                self.last_wiggle_ms = now_ms;
-                self.wiggle_dir = -self.wiggle_dir;
-                let nx = (st.cx + self.wiggle_dir * 18).max(24);
-                st.cx = nx;
-                st.cx_send = nx;
-                pkts.push(tx::char_move(false, nx, Some(st.cy)));
+            if self.coord_x > 0 && self.coord_y > 0 && ((st.cx - self.coord_x).abs() > 28 || (st.cy - self.coord_y).abs() > 36) {
+                move_toward(st, self.coord_x, self.coord_y, 96, true, now_ms, &mut self.last_combat_move_ms, pkts);
+                return;
             }
-            return;
+            if now_ms >= self.pet_wake_until_ms {
+                if self.profile.pet_wiggle && (self.last_wiggle_ms == 0 || now_ms - self.last_wiggle_ms >= 2800) {
+                    self.last_wiggle_ms = now_ms;
+                    self.wiggle_dir = -self.wiggle_dir;
+                    let nx = (st.cx + self.wiggle_dir * 18).max(24);
+                    st.cx = nx;
+                    st.cx_send = nx;
+                    pkts.push(tx::char_move(false, nx, Some(st.cy)));
+                }
+                return;
+            }
         }
 
         // Count 1-shot kill on previously attacked mob so hits_per_min & NoExp stay exact
@@ -388,17 +445,32 @@ impl BotFsm {
         let dx = (st.cx - ax).abs();
         let dy = (st.cy - ay).abs();
 
-        // 3-miss recovery: resync live coord / blacklist stuck mob 10s (never repeat 14 whiffs!)
+        // 3-miss recovery: shortlist mob 3.5s (0ms clear on -13 respawn) + 3-mob zero-hit circuit breaker
         if self.same_mob_miss_count >= 3 && (dx <= rx && dy <= ry) {
-            self.mob_blacklist.insert(mob.mob_id, now_ms + 10_000);
+            self.mob_blacklist.insert(mob.mob_id, now_ms + MOB_BLACKLIST_MS);
+            self.consecutive_zero_hit_mobs = self.consecutive_zero_hit_mobs.saturating_add(1);
             self.locked_mob_id = None;
+            self.last_hit_mob_id = None;
             self.same_mob_miss_count = 0;
             self.pacer.reset_miss_streak();
+            if self.consecutive_zero_hit_mobs >= 3 {
+                self.combat_backoff_until_ms = now_ms + 3_500;
+                self.consecutive_zero_hit_mobs = 0;
+                self.mob_blacklist.clear();
+                self.pacer.on_zero_hit_breaker(now_ms);
+                let is_fixed = self.override_zone_mode == "fixed"
+                    || (self.override_zone_mode == "profile" && self.profile.zone_strategy == "fixed");
+                if !is_fixed && !is_safe_town_or_npc_map(st.map_id) {
+                    self.ask_zone_list(st, now_ms, pkts, "0 dame 3 quái liên tiếp -> đổi khu");
+                }
+                self.set_state("FARM", "Tạm nghỉ 3.5s (0 dame 3 quái liên tiếp)");
+                return;
+            }
             let map_w = st.map_grid.as_ref().map(|g| g.pxw()).unwrap_or(1200);
             let resync_x = if is_fly { compute_flying_stand_x(st.cx, mob.x, map_w, true) } else { mob.x };
             let floor_y = st.map_grid.as_ref().map(|g| g.find_floor_y(&st.tile_types, resync_x, mob.y)).unwrap_or(mob.y);
             let resync_y = compute_combat_stand_y(mob.y, floor_y, is_fly);
-            move_toward(st, resync_x, resync_y, 64, true, now_ms, &mut self.last_combat_move_ms, pkts);
+            move_toward_ex(st, resync_x, resync_y, 64, 160, true, now_ms, &mut self.last_combat_move_ms, pkts);
             return;
         }
 
@@ -414,14 +486,14 @@ impl BotFsm {
             ry,
         );
 
-        // Approach target (cluster stand_x for ground mobs, ±20px beside for flying mobs)
+        // Approach target (stand directly on ax when rival present; bounded 96px/160ms steps when !tdlt_on)
         if !can_stand_still && (dx > rx || dy > ry) {
             self.pacer.clear_pending_preserve_confirmed(st.last_hit_confirm_ms);
             if self.mob_approach_id != Some(mob.mob_id) {
                 self.mob_approach_id = Some(mob.mob_id);
                 self.mob_approach_since_ms = now_ms;
             } else if now_ms - self.mob_approach_since_ms >= 4_500 {
-                self.mob_blacklist.insert(mob.mob_id, now_ms + 10_000);
+                self.mob_blacklist.insert(mob.mob_id, now_ms + MOB_BLACKLIST_MS);
                 self.locked_mob_id = None;
                 self.mob_approach_id = None;
                 self.mob_approach_since_ms = 0;
@@ -430,6 +502,8 @@ impl BotFsm {
             let map_w = st.map_grid.as_ref().map(|g| g.pxw()).unwrap_or(1200);
             let stand_x = if is_fly {
                 compute_flying_stand_x(st.cx, ax, map_w, self.same_mob_miss_count >= 2)
+            } else if tdlt_blink || st.has_other_rival_unit() {
+                ax
             } else {
                 compute_cluster_stand_x(&mob, pool, rx)
             };
@@ -442,7 +516,7 @@ impl BotFsm {
             if tdlt_on {
                 step_tdlt_blink(st, &mut self.last_combat_move_ms, stand_x, stand_y, !is_fly, now_ms, pkts);
             } else {
-                move_toward(st, stand_x, stand_y, 96, true, now_ms, &mut self.last_combat_move_ms, pkts);
+                move_toward_ex(st, stand_x, stand_y, 96, 160, true, now_ms, &mut self.last_combat_move_ms, pkts);
             }
             return;
         }
@@ -460,7 +534,7 @@ impl BotFsm {
             return;
         }
 
-        // Attack cadence strictly governed by AIMD AutoPacer!
+        // Attack cadence strictly governed by AIMD AutoPacer + Luật 17 Non-TĐLT skill-switch separation
         let has_known_skills = range_sk.is_some();
         let fallback_cd = self
             .pacer
@@ -474,37 +548,38 @@ impl BotFsm {
             return;
         }
 
+        if let Some(sk) = ready_sk.as_ref() {
+            let switching_mid_combat = st.selected_skill_tpl >= 0 && st.selected_skill_tpl != sk.template_id as i16;
+            if !tdlt_on && self.last_skill_switch_ms > 0 && now_ms - self.last_skill_switch_ms < 120 {
+                return;
+            }
+            let min_gap = if !tdlt_on {
+                if switching_mid_combat {
+                    self.pacer.dynamic_floor_ms.max(415)
+                } else {
+                    220
+                }
+            } else if auto_mode || self.profile.attack_pace_mode.eq_ignore_ascii_case("turbo") {
+                180
+            } else {
+                240
+            };
+            if self.last_attack_ms > 0 && now_ms - self.last_attack_ms < min_gap {
+                return;
+            }
+            if !tdlt_on && switching_mid_combat {
+                st.selected_skill_tpl = sk.template_id as i16;
+                self.last_skill_switch_ms = now_ms;
+                pkts.push(tx::select_skill(sk.template_id as i16));
+                return;
+            }
+        }
+
+        let base_cd = ready_sk.as_ref().map(|s| s.cooldown_ms).unwrap_or(320);
         let eff_cd = ready_sk
             .as_ref()
             .map(|s| self.pacer.compute_cooldown_ms(s.template_id, s.cooldown_ms, &self.profile.attack_pace_mode))
             .unwrap_or(fallback_cd);
-        let prev_dead = are_all_targets_dead(&st.mobs, &st.last_attack_mob_ids);
-        let solo_zone = st.count_other_players() == 0;
-        let in_warmup = st.map_entered_ms > 0 && now_ms - st.map_entered_ms < 2_500;
-        let auto_mode = self.profile.attack_pace_mode.eq_ignore_ascii_case("auto");
-
-        if let Some(outcome) = self.pacer.on_attack_sent(
-            now_ms,
-            st.last_hit_confirm_ms,
-            eff_cd,
-            auto_mode,
-            solo_zone,
-            in_warmup,
-            prev_dead,
-        ) {
-            match outcome {
-                ShotOutcome::Confirmed => {
-                    self.same_mob_miss_count = 0;
-                    self.record_exp_hit(now_ms);
-                }
-                ShotOutcome::Corpse => {
-                    self.same_mob_miss_count = 0;
-                }
-                ShotOutcome::Unack => {
-                    self.same_mob_miss_count = self.same_mob_miss_count.saturating_add(1);
-                }
-            }
-        }
 
         self.last_attack_ms = now_ms;
         if let Some(sk) = ready_sk.as_ref() {
@@ -514,7 +589,19 @@ impl BotFsm {
                 sk.name.clone()
             };
         }
-        fire_fast_attack(st, ready_sk.as_ref(), &mob, pool, can_stand_still, now_ms, pkts);
+        fire_fast_attack(st, ready_sk.as_ref(), &mob, pool, tdlt_on, can_stand_still, now_ms, pkts);
+        let stuck_same = self.same_mob_miss_count >= 2;
+        if let Some(ShotOutcome::Unack) = self.pacer.record_attack_queued(
+            now_ms,
+            base_cd,
+            eff_cd,
+            st.last_attack_mob_ids.clone(),
+            &st.mobs,
+            auto_mode,
+            in_warmup || recent_rp || stuck_same,
+        ) {
+            self.same_mob_miss_count = self.same_mob_miss_count.saturating_add(1);
+        }
     }
 
     fn handle_empty_mobs_watchdog(&mut self, st: &SessionState, now_ms: i64, pkts: &mut Vec<Packet>) {
@@ -595,7 +682,12 @@ impl BotFsm {
     }
 
     pub(crate) fn ask_zone_list(&mut self, st: &SessionState, now_ms: i64, pkts: &mut Vec<Packet>, status: &str) {
-        if self.last_zone_ask_ms > 0 && now_ms - self.last_zone_ask_ms < 15_000 {
+        self.ask_zone_list_inner(st, now_ms, pkts, status, false);
+    }
+
+    fn ask_zone_list_inner(&mut self, st: &SessionState, now_ms: i64, pkts: &mut Vec<Packet>, status: &str, force: bool) {
+        let min_cd = if force { 2_000 } else { 15_000 };
+        if self.last_zone_ask_ms > 0 && now_ms - self.last_zone_ask_ms < min_cd {
             return;
         }
         if st.zone_id >= 0 {

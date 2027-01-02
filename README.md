@@ -1,13 +1,16 @@
-# MOD X · H TEAM — Auto Up Set Kích Hoạt (SKH) v2.6.1 (Pure Rust + Win 2012 R2)
+# MOD X · H TEAM — Auto Up Set Kích Hoạt (SKH) v2.7.0 (Native C# QLTK + Pure Rust Win2012R2+)
 
-Công cụ quản lý đa tài khoản & tự động farm 14 bộ Set Kích Hoạt (SKH) + đồ Sao cho Ngọc Rồng Online, xây dựng 100% Clean-Room trên kiến trúc **Go 1.20.14 QLTK + Rust 1.77.2 Tokio IOCP (`nro-swarm.exe`) + Client Thuần Rust 30 FPS (`nro-client.exe`)** — 0 Unity, 0 `.NET`, tương thích nguyên bản **Windows Server 2012 R2 → Windows 11**.
+Công cụ quản lý đa tài khoản & tự động farm 14 bộ Set Kích Hoạt (SKH) + đồ Sao cho Ngọc Rồng Online, xây dựng 100% Clean-Room trên kiến trúc **Native C# WinForms QLTK (~320 KB, 0 trình duyệt)** + **Rust 1.77.2 Tokio IOCP (`nro-swarm.exe`)** + **Client Thuần Rust 30 FPS (`nro-client.exe`)** + **Trình cập nhật tự động thuần Rust (`update.exe`)** — tương thích nguyên bản **Windows Server 2012 R2 → Windows 11**.
 
-## Điểm Nổi Bật v2.6.1
-- **Hết Triệt Để Kẹt Map 25 / Tàu Vũ Trụ / Xmap:** Vá giải mã gói địa hình `cmd=-82` bị cụt đuôi trên cụm SV thật, tích hợp chờ tàu vũ trụ 0 ngọc (`cmd=-105`), bay tắt Capsule (`cmd=-91`), lớp chống tụt lòng đất (`ground_guard`) và cơ chế tự reset Xmap 2 tầng phủ đủ mọi chuyến đi (Farm · Cất rương · Bán rác · Mua đồ).
-- **Nhịp Đánh AIMD `AutoPacer` + Quái Bay & Cụm Quái Chuẩn:** Hạ chu kỳ tick (`40ms` ẩn / `25ms` hiện), tự siết nhịp theo phản hồi server thật (`-9/-12/45/-3`), giữ chặt mục tiêu chống sót quái 1 máu, đánh đa mục tiêu (`max_fight`), blink TĐLT thẳng tới quái bay + giữ độ cao `AirHoverKeep` (`±4px/2.5s`) và blacklist nhanh sau 3 phát hụt.
-- **Nhặt Đồ 2-Tick SSOT + Vá Shop Bùa / Bán Rác / Đồ Họa Client:** Tách bước di chuyển và nhặt (`<= 36px`, chỉ hút xa khi có Bùa Thu Hút), tôn trọng `drop_item_ids`, mua bùa đúng gói `1h/8h/1m`, tiếp cận Santa/BHM theo bước an toàn chống `RESET_POINT`, bán rác chọn đúng NPC cửa hàng (`16/7/8/9`), vá đảo tham số hiển thị quái/nhân vật (`set_eco_mode`) và đóng băng quái (`freeze_mobs`).
-- **Client Thuần Rust 30 FPS (`game\nro-client.exe`) & Ẩn Tab IOCP (`game\nro-swarm.exe`):** Thuần Win32 GDI DIB + `msvcrt.dll` (`Sub <= 6.1`, 0 `.NET` / 0 Unity), phím tắt `F2..F7` & lệnh chat `/k`, `/go`, `/store`, `/sell`, `/td`; chạy ẩn chỉ ~1 MB RAM/acc (0% GPU).
-- **Lọc Đủ 14 Bộ SKH & Đồ Sao 3 Lớp:** Bảo vệ tuyệt đối không bán nhầm đồ SKH (Option ID 127..135, 233, 237, 241, 245, 254), đồ >= N sao (Option 102/107), đồ có HSD hoặc ID >= 555.
+## Điểm Nổi Bật v2.7.0
+- **QLTK Native C# WinForms Siêu Nhẹ RAM (~320 KB, 0 WebView / 0 trình duyệt):** Khởi chạy tức thời, hỗ trợ phím tắt `Ctrl+1..6`, khay hệ thống (Tray), ẩn tên Livestream và giải mã 100% file `data/.vault.key` + `accounts.json` từ bản cũ không mất dữ liệu.
+- **Bảo Trì Thông Minh Đa Server (Kiểu Mod PC / Up Zin):** Tự bắt đếm ngược bảo trì (`giờ/phút/giây`) từ thông báo server (lọc sạch chat người chơi & bảo trì ký gửi/nạp thẻ), chủ động thoát sớm trước `N` phút theo **từng máy chủ riêng biệt** (SV7 bảo trì không làm gián đoạn acc ở Super 3), nhớ chính xác danh sách acc đang chạy (cả chạy tay từng acc lẫn Auto Xoay Vòng), hỗ trợ **"Đăng nhập khi bảo trì"** tự xếp hàng chờ và tự dò gói `-27` Fresh DNS mỗi 20 giây để đăng nhập lại tự động ngay khi server mở (kèm nút `[▶ Vào lại ngay]`).
+- **Lõi Đánh Quái Mới v2.6.4 + Fresh DNS (`1.1.1.1` / `8.8.8.8` UDP:53 + KeepAlive `15s/5s`):**
+  - Tự giải quyết triệt để đổi IP máy chủ luân phiên (Super 3...) trên cả Direct, SOCKS5 (`ATYP=0x01` IPv4) và HTTP `CONNECT`.
+  - `AutoPacer` hàng đợi FIFO 16 đòn sàn động `415–560ms` + nhớ tường 60 giây chống nuốt đòn trên proxy ping cao.
+  - Chống KS v2.6.4 bám quái sống gần nhất, rút né tạm từ `10s → 3.5s` và gỡ né `0ms` ngay khi quái hồi sinh (`cmd=-13`), thêm cầu dao 3 quái `0` dame nghỉ `3.5s` + đổi khu.
+  - Song hành **Đánh Thường (Không TĐLT)** mượt như Có TĐLT: khóa đúng 1 `mobId` trong `cmd 54` (triệt tiêu kick *"Lỗi đa mục tiêu"*), tách bước di chuyển (`96px/160ms`) và tách nhịp đổi chiêu (`>=415ms`) khỏi đòn đánh.
+- **Tự Động Cập Nhật 1 Click (`update.exe` Thuần Rust Win32):** Kiểm tra bản mới từ `antibug.online` / GitHub Releases ngay trên thanh tiêu đề QLTK, tự thay toàn bộ EXE kể cả QLTK đang mở và **bảo toàn cứng 100% thư mục `data/`**.
 
 ## Build Từ Mã Nguồn
 ```bat

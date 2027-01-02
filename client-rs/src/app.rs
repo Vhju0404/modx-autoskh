@@ -45,6 +45,8 @@ pub struct StdinLaunchPayload {
     pub override_map_id: Option<u16>,
     pub override_zone_mode: String,
     pub override_zone_id: i8,
+    pub coord_x: i16,
+    pub coord_y: i16,
     pub title_expiry_ms: i64,
     pub profile: FarmProfile,
 }
@@ -118,6 +120,8 @@ impl StdinLaunchPayload {
         let override_map_id = if map_id_raw >= 0 { Some(map_id_raw as u16) } else { None };
         let override_zone_mode = extra_str("zoneMode");
         let override_zone_id = extra_str("zoneId").parse::<i32>().unwrap_or(0).clamp(-1, 127) as i8;
+        let coord_x = extra_str("cx").parse::<i32>().unwrap_or(0).clamp(0, i16::MAX as i32) as i16;
+        let coord_y = extra_str("cy").parse::<i32>().unwrap_or(0).clamp(0, i16::MAX as i32) as i16;
         let title_expiry_ms = extra_str("titleExpiry").parse::<i64>().unwrap_or(0);
 
         Ok(Self {
@@ -139,6 +143,8 @@ impl StdinLaunchPayload {
             override_map_id,
             override_zone_mode,
             override_zone_id,
+            coord_x,
+            coord_y,
             title_expiry_ms,
             profile,
         })
@@ -411,12 +417,15 @@ impl ClientApp {
             override_map_id: opts.launch.override_map_id,
             override_zone_mode: opts.launch.override_zone_mode.clone(),
             override_zone_id: opts.launch.override_zone_id,
+            coord_x: opts.launch.coord_x,
+            coord_y: opts.launch.coord_y,
             title_expiry_ms: opts.launch.title_expiry_ms,
             profile: opts.launch.profile.clone(),
         };
         let mut bridge = SkhBridge::new(world, bridge_cfg, connect_io);
         let start_blackout = opts.eco_mode == EcoMode::Blackout || opts.launch.profile.black_screen_vps;
         bridge.black_screen = start_blackout;
+        bridge.grid_override = Some(matches!(opts.eco_mode, EcoMode::Grid | EcoMode::Lite));
 
         let managed = !opts.launch.account_id.is_empty() || !opts.launch.username.is_empty();
         let (frame_w, frame_h) = compute_logical_frame_size(opts.width, opts.height, opts.zoom);
@@ -590,7 +599,7 @@ impl ClientApp {
     pub fn step_logic(&mut self) -> Vec<WindowCommand> {
         self.frame_tick = self.frame_tick.wrapping_add(1);
         let spd = if self.bridge.st.in_world() && !self.bridge.fsm.paused {
-            self.bridge.fsm.profile.game_speed.clamp(1.0, 2.5)
+            self.bridge.fsm.profile.game_speed.clamp(1.0, 3.0)
         } else {
             1.0
         };

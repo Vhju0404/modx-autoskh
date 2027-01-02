@@ -173,9 +173,11 @@ fn dispatch_inner(
         }
         -44 => {
             st.shop_open = true;
+            st.shop_npc_id = st.last_opened_npc_id;
             st.menu = None;
             st.shop_items.clear();
             let shop_type = rd.read_i8()?;
+            st.shop_type = shop_type;
             let n_tabs = rd.read_u8()? as usize;
             for tab in 0..n_tabs {
                 let _tab_name = rd.read_utf()?;
@@ -521,9 +523,10 @@ fn dispatch_inner(
                 st.last_power_seen = st.power;
                 if st.last_attack_mob_ids.is_empty()
                     && st.last_attack_sent_ms > 0
-                    && now_ms - st.last_attack_sent_ms <= 800
+                    && now_ms - st.last_attack_sent_ms <= 1_200
                 {
                     st.last_hit_confirm_ms = now_ms;
+                    st.hit_confirm_count = st.hit_confirm_count.saturating_add(1);
                 }
             }
         }

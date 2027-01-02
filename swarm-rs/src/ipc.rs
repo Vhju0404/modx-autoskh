@@ -7,7 +7,7 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
-use crate::bot::filter::{item_skh_set_name, item_stars, ICON_CLOVER, ICON_TDLT};
+use crate::bot::filter::{item_skh_set_name, item_stars, ICON_CLOVER, ICON_PRIVATE_TICKET};
 use crate::bot::fsm::BotFsm;
 use crate::bot::shop::tdlt_minutes_in_bag;
 use crate::state::SessionState;
@@ -218,16 +218,31 @@ pub fn build_telemetry_json(
         collect_loot(&st.bag, "bag", world, &mut loot);
         collect_loot(&st.box_items, "box", world, &mut loot);
     }
+    let wall = crate::state::wall_now_ms();
     let has_clover = in_game && st.has_item_time(ICON_CLOVER, now_ms);
-    let title_active = fsm.shop.title_expiry_ms > now_ms || st.bag_part == 254;
+    let title_active = fsm.shop.title_expiry_ms > wall || st.bag_part == 254;
     let luck_pct = if has_clover { 100 } else { 0 } + if title_active { 20 } else { 0 };
-    let title_remain = if fsm.shop.title_expiry_ms > now_ms {
-        format_remain_ms(fsm.shop.title_expiry_ms - now_ms)
+    let mut luck_parts: Vec<&str> = Vec::new();
+    if title_active {
+        luck_parts.push("DH:20%");
+    }
+    if has_clover {
+        luck_parts.push("Cỏ:100%");
+    }
+    let luck_detail = luck_parts.join(" ");
+    let ticket_remain = st
+        .item_times
+        .get(&ICON_PRIVATE_TICKET)
+        .filter(|&&exp| exp > now_ms)
+        .map(|&exp| format_remain_ms(exp - now_ms))
+        .unwrap_or_default();
+    let title_remain = if fsm.shop.title_expiry_ms > wall {
+        format_remain_ms(fsm.shop.title_expiry_ms - wall)
     } else {
         String::new()
     };
-    let mam_remain = if fsm.set_deadline_ms > now_ms {
-        format_remain_ms(fsm.set_deadline_ms - now_ms)
+    let mam_remain = if fsm.set_deadline_ms > wall {
+        format_remain_ms(fsm.set_deadline_ms - wall)
     } else {
         String::new()
     };
@@ -241,8 +256,8 @@ pub fn build_telemetry_json(
         zone_max: 15,
         cx: if in_game { st.cx } else { 0 },
         cy: if in_game { st.cy } else { 0 },
-        in_private_map: in_game && st.is_in_private_map(),
-        ticket_remain: String::new(),
+        in_private_map: in_game && st.is_in_private_map_at(now_ms),
+        ticket_remain,
         last_exp_sec: fsm.last_exp_sec(now_ms),
         hits_per_min: fsm.hits_per_min(now_ms),
         total_hits: st.total_hits,
@@ -257,12 +272,12 @@ pub fn build_telemetry_json(
         gem: if in_game { st.luong } else { 0 },
         gem_lock: if in_game { st.luong_khoa } else { 0 },
         tdlt_minutes: if in_game { tdlt_minutes_in_bag(st) } else { 0 },
-        has_tdlt_active: in_game && st.has_item_time(ICON_TDLT, now_ms),
+        has_tdlt_active: in_game && st.is_tdlt_active(now_ms),
         has_lucky_grass: has_clover,
         is_new_member: in_game && st.is_new_member,
         mam_remain,
         luck_percent: luck_pct,
-        luck_detail: String::new(),
+        luck_detail,
         title_name: fsm.shop.title_name.clone(),
         title_remain,
         title_expiry_ms: fsm.shop.title_expiry_ms,

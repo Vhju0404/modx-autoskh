@@ -304,7 +304,7 @@ pub fn apply_skh_visuals(
     grid_override: Option<bool>,
     no_attack_anim: bool,
 ) {
-    let grid = grid_override.unwrap_or(!blackout);
+    let grid = grid_override.unwrap_or(false);
     let low = grid || blackout;
     let show_mobs = !blackout && prof.show_mob_graphics;
     let show_chars = !blackout && prof.show_char_graphics;

@@ -24,6 +24,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "autoskh-updater"
+version = "2.7.0"
+dependencies = [
+ "miniz_oxide 0.7.4",
+ "serde_json",
+]
+
+[[package]]
 name = "backtrace"
 version = "0.3.77"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -149,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "nro-client"
-version = "2.6.0"
+version = "2.7.0"
 dependencies = [
  "cs-rt",
  "nro-engine",
@@ -219,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "nro-swarm"
-version = "2.6.0"
+version = "2.7.0"
 dependencies = [
  "rand",
  "serde",
